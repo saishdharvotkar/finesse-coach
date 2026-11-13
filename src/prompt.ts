@@ -53,9 +53,11 @@ export const RESPONSE_SCHEMA = {
 };
 
 export const MORNING_BRIEF_INSTRUCTION = `
-Write today's morning check-in, unprompted. Cover, in at most 6 short lines:
-1. Readiness verdict from last night's HRV, resting HR and sleep against their baselines.
-2. Today's session per their plan and recent training (or rest), with the HR target.
-3. One food focus for today.
+Write today's morning check-in, unprompted. At most 7 short lines, in this order:
+1. **Sleep**: last night's hours and sleep score, compared with their usual, in one blunt line ("6.1 h, score 58: short again").
+2. **Recovery**: HRV and resting HR against their baselines, and a verdict (✅ go / ⚠️ easy day / 🛑 rest).
+3. **Today**: the session per their plan and the last few days of training (or rest), with the HR target and when to fit it in.
+4. **Food**: one focus for today tied to their LDL goal.
+5. If sleep was short, one concrete fix for tonight.
 If last night's data is missing, say so and give a sensible default. Do not log anything.
 `.trim();

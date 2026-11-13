@@ -4,6 +4,8 @@ import { chunk, toTelegramHtml } from "./format";
 export type TgPhotoSize = { file_id: string; width: number; height: number; file_size?: number };
 export type TgMessage = {
   message_id: number;
+  /** Set when the message was sent inside a topic (groups with Topics, or bot DMs in threaded mode). */
+  message_thread_id?: number;
   from?: { id: number; first_name: string };
   chat: { id: number; type: "private" | "group" | "supergroup" | "channel" };
   text?: string;
@@ -23,19 +25,29 @@ async function call<T>(env: Env, method: string, body: object): Promise<T> {
   return data.result as T;
 }
 
-export async function sendMessage(env: Env, chatId: number, markdown: string): Promise<void> {
+export async function sendMessage(env: Env, chatId: number, markdown: string, threadId?: number): Promise<void> {
+  const thread = threadId ? { message_thread_id: threadId } : {};
   for (const part of chunk(markdown)) {
     try {
-      await call(env, "sendMessage", { chat_id: chatId, text: toTelegramHtml(part), parse_mode: "HTML" });
+      await call(env, "sendMessage", { chat_id: chatId, text: toTelegramHtml(part), parse_mode: "HTML", ...thread });
     } catch {
       // Malformed entities: fall back to plain text rather than dropping the reply.
-      await call(env, "sendMessage", { chat_id: chatId, text: part });
+      await call(env, "sendMessage", { chat_id: chatId, text: part, ...thread });
     }
   }
 }
 
-export const sendTyping = (env: Env, chatId: number) =>
-  call(env, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
+export const sendTyping = (env: Env, chatId: number, threadId?: number) =>
+  call(env, "sendChatAction", {
+    chat_id: chatId,
+    action: "typing",
+    ...(threadId ? { message_thread_id: threadId } : {}),
+  }).catch(() => undefined);
+
+/** Creates a topic. Works in a private chat only once threaded mode is on in @BotFather. */
+export const createTopic = (env: Env, chatId: number, name: string) =>
+  call<{ message_thread_id: number; name: string }>(env, "createForumTopic", { chat_id: chatId, name });
+
 
 /** Downloads a photo at a size good enough to judge food, without blowing the Worker CPU budget. */
 export async function downloadPhoto(env: Env, sizes: TgPhotoSize[]): Promise<{ mime: string; base64: string }> {
