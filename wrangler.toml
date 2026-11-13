@@ -11,12 +11,12 @@ COACH_TZ = "Australia/Sydney"
 GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_FALLBACK_MODELS = "gemini-3.5-flash,gemini-flash-lite-latest"
 # Telegram user ids allowed to talk to the bot (comma-separated). Not secret.
-ALLOWED_TELEGRAM_IDS = ""
+ALLOWED_TELEGRAM_IDS = "7748631103"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "finesse-coach"
-database_id = "REPLACE_AFTER_wrangler_d1_create"
+database_id = "177cd3c9-5df3-4f5a-9037-cac92392af16"
 migrations_dir = "migrations"
 
 [observability]
