@@ -13,7 +13,7 @@ accountability is next.
 Telegram ──webhook──▶ Cloudflare Worker ──▶ Intervals.icu (Garmin data)
                          │   │            └─▶ Gemini (coach + food photos)
                          │   └─ D1 (SQLite): users, documents, meals, weigh-ins, notes, chat
-                         └─ hourly cron: morning brief 07:00–10:59 local, once sleep has synced
+                         └─ 15-min cron: morning brief as soon as last night's sleep syncs (05:00–11:00)
 ```
 
 All free tier: Cloudflare Workers + D1, Gemini API free tier, Telegram Bot API.

@@ -40,6 +40,9 @@ async function get<T>(account: IntervalsAccount, path: string, params: Record<st
   return (await res.json()) as T;
 }
 
+export const fetchWellness = (account: IntervalsAccount, oldest: string, newest: string) =>
+  get<Wellness[]>(account, "wellness", { oldest, newest });
+
 export async function fetchRecent(account: IntervalsAccount, oldest: string, newest: string) {
   const [wellness, activities] = await Promise.all([
     get<Wellness[]>(account, "wellness", { oldest, newest }),

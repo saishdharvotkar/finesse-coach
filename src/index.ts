@@ -2,7 +2,7 @@ import { coachTurn, morningBrief } from "./coach";
 import * as db from "./db";
 import type { Env } from "./env";
 import { handleGroupMessage } from "./groups";
-import { fetchRecent } from "./intervals";
+import { fetchWellness } from "./intervals";
 import { downloadPhoto, sendMessage, sendTyping, type TgMessage, type TgUpdate } from "./telegram";
 import { localNow } from "./time";
 
@@ -85,25 +85,28 @@ async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   }
 }
 
+const BRIEF_FIRST_HOUR = 5; // start polling for last night's sleep
+const BRIEF_FALLBACK_HOUR = 11; // send anyway (without sleep data) from here
+
 /**
- * Runs hourly. Between 07:00 and 10:59 local time, sends each user one morning
- * brief, waiting (up to 10:00) until last night's sleep and HRV have synced.
+ * Runs every 15 minutes. From 05:00 local time it polls Intervals.icu for last
+ * night's sleep and sends each user one morning check-in as soon as it has
+ * synced. If sleep still hasn't arrived by 11:00, it sends one anyway.
  */
 async function runMorningBriefs(env: Env): Promise<void> {
   const now = localNow(env.COACH_TZ);
-  if (now.hour < 7 || now.hour > 10) return;
+  if (now.hour < BRIEF_FIRST_HOUR || now.hour > BRIEF_FALLBACK_HOUR) return;
   for (const user of await db.usersWithMorningBrief(env.DB)) {
     const key = `brief:${user.telegram_id}:${now.date}`;
     if (await db.getState(env.DB, key)) continue;
     try {
-      if (now.hour < 10 && user.intervals_athlete_id && user.intervals_api_key) {
-        const { wellness } = await fetchRecent(
+      if (now.hour < BRIEF_FALLBACK_HOUR && user.intervals_athlete_id && user.intervals_api_key) {
+        const wellness = await fetchWellness(
           { athleteId: user.intervals_athlete_id, apiKey: user.intervals_api_key },
           now.date,
           now.date,
         );
-        const today = wellness.find((w) => w.id === now.date);
-        if (!today?.hrv && !today?.sleepSecs) continue; // Watch hasn't synced yet; try next hour.
+        if (!wellness.find((w) => w.id === now.date)?.sleepSecs) continue; // Not synced yet; next tick.
       }
       await sendMessage(env, user.chat_id!, await morningBrief(env, user));
       await db.setState(env.DB, key, new Date().toISOString());
