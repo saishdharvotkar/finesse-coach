@@ -40,6 +40,7 @@ await tg("setMyCommands", {
   commands: [
     { command: "today", description: "Readiness and today's plan" },
     { command: "reset", description: "Clear chat history (logs stay)" },
+    { command: "backup", description: "Ask the free backup model (to compare)" },
     { command: "help", description: "What I can do" },
   ],
 });

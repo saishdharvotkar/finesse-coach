@@ -2,6 +2,23 @@ import { describe, expect, it } from "vitest";
 import { chunk, toTelegramHtml } from "../src/format";
 import { garminSummary } from "../src/summary";
 import { addDays, localNow } from "../src/time";
+import { toJsonSchema } from "../src/workers-ai";
+
+describe("toJsonSchema", () => {
+  it("lowercases types and turns nullable into anyOf null", () => {
+    expect(
+      toJsonSchema({
+        type: "OBJECT",
+        properties: { reply: { type: "STRING" }, weight_kg: { type: "NUMBER", nullable: true } },
+        required: ["reply"],
+      }),
+    ).toEqual({
+      type: "object",
+      required: ["reply"],
+      properties: { reply: { type: "string" }, weight_kg: { anyOf: [{ type: "number" }, { type: "null" }] } },
+    });
+  });
+});
 
 describe("toTelegramHtml", () => {
   it("escapes HTML and converts bold, bullets and headings", () => {

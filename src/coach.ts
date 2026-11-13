@@ -1,7 +1,8 @@
 import * as db from "./db";
 import type { Env } from "./env";
-import { type Content, generate, type Part } from "./gemini";
+import type { Content, Part } from "./gemini";
 import { fetchRecent } from "./intervals";
+import { complete, type LlmResult } from "./llm";
 import { BASE_PROMPT, MORNING_BRIEF_INSTRUCTION, RESPONSE_SCHEMA } from "./prompt";
 import { garminSummary } from "./summary";
 import { addDays, localNow } from "./time";
@@ -69,7 +70,14 @@ async function buildSystemPrompt(env: Env, user: db.User): Promise<string> {
   ].join("");
 }
 
-function parse(raw: string): CoachResponse {
+const BACKUP_FOOTER = "\n\n(answered by the backup model)";
+
+function parse(result: LlmResult): CoachResponse {
+  const res = parseJson(result.text);
+  return result.provider === "workers-ai" ? { ...res, reply: res.reply + BACKUP_FOOTER } : res;
+}
+
+function parseJson(raw: string): CoachResponse {
   try {
     const r = JSON.parse(raw) as Partial<CoachResponse>;
     if (typeof r.reply === "string" && r.reply.trim()) {
@@ -86,6 +94,7 @@ export async function coachTurn(
   env: Env,
   user: db.User,
   input: { text: string; image?: { mime: string; base64: string } },
+  opts: { forceBackup?: boolean } = {},
 ): Promise<string> {
   const now = localNow(env.COACH_TZ);
   const [system, history] = await Promise.all([
@@ -102,11 +111,11 @@ export async function coachTurn(
     { role: "user", parts },
   ];
 
-  const res = parse(await generate(env, { system, contents, responseSchema: RESPONSE_SCHEMA }));
+  const res = parse(await complete(env, { system, contents, responseSchema: RESPONSE_SCHEMA }, opts));
 
   const writes: Promise<unknown>[] = [
     db.addMessage(env.DB, user.telegram_id, "user", input.image ? `[photo] ${input.text}`.trim() : input.text),
-    db.addMessage(env.DB, user.telegram_id, "model", res.reply),
+    db.addMessage(env.DB, user.telegram_id, "model", res.reply.replace(BACKUP_FOOTER, "")),
   ];
   if (res.meal?.description) writes.push(db.addMeal(env.DB, user.telegram_id, now.date, res.meal));
   if (res.weight_kg && res.weight_kg > 30 && res.weight_kg < 250) {
@@ -122,12 +131,12 @@ export async function coachTurn(
 export async function morningBrief(env: Env, user: db.User): Promise<string> {
   const system = await buildSystemPrompt(env, user);
   const reply = parse(
-    await generate(env, {
+    await complete(env, {
       system,
       contents: [{ role: "user", parts: [{ text: MORNING_BRIEF_INSTRUCTION }] }],
       responseSchema: RESPONSE_SCHEMA,
     }),
   ).reply;
-  await db.addMessage(env.DB, user.telegram_id, "model", reply);
+  await db.addMessage(env.DB, user.telegram_id, "model", reply.replace(BACKUP_FOOTER, ""));
   return reply;
 }

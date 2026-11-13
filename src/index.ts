@@ -13,6 +13,7 @@ const HELP = [
   "",
   "**/today**: readiness and today's plan",
   "**/reset**: clear our chat history (your logs stay)",
+  "**/backup** <message>: ask the free backup model instead, to compare",
 ].join("\n");
 
 function isAllowed(env: Env, telegramId: number): boolean {
@@ -49,11 +50,16 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
   await sendTyping(env, msg.chat.id);
   if (command === "/today") return sendMessage(env, msg.chat.id, await morningBrief(env, user));
 
+  // "/backup <message>" (or a photo captioned "/backup ...") forces the free fallback model, to compare quality.
+  const forceBackup = command === "/backup";
+  const body = forceBackup ? text.replace(/^\/backup(@\S+)?\s*/i, "") : text;
+
   if (msg.photo?.length) {
     const image = await downloadPhoto(env, msg.photo);
-    return sendMessage(env, msg.chat.id, await coachTurn(env, user, { text, image }));
+    return sendMessage(env, msg.chat.id, await coachTurn(env, user, { text: body, image }, { forceBackup }));
   }
-  if (text) return sendMessage(env, msg.chat.id, await coachTurn(env, user, { text }));
+  if (body) return sendMessage(env, msg.chat.id, await coachTurn(env, user, { text: body }, { forceBackup }));
+  if (forceBackup) return sendMessage(env, msg.chat.id, "Usage: /backup how was my run?");
   return sendMessage(env, msg.chat.id, "I can read text and photos for now.");
 }
 

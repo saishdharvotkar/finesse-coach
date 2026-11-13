@@ -1,5 +1,9 @@
 export interface Env {
   DB: D1Database;
+  /** Workers AI binding, the free fallback model. */
+  AI: Ai;
+  /** e.g. @cf/meta/llama-4-scout-17b-16e-instruct */
+  WORKERS_AI_MODEL: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_WEBHOOK_SECRET: string;
   GEMINI_API_KEY: string;

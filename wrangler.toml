@@ -10,8 +10,13 @@ crons = ["0 * * * *"]
 COACH_TZ = "Australia/Sydney"
 GEMINI_MODEL = "gemini-3.5-flash"
 GEMINI_FALLBACK_MODELS = "gemini-3.6-flash,gemini-flash-lite-latest,gemini-3.5-flash-lite,gemini-3-flash-preview,gemini-3.8-flash"
+WORKERS_AI_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 # Telegram user ids allowed to talk to the bot (comma-separated). Not secret.
 ALLOWED_TELEGRAM_IDS = "7748631103"
+
+# Free fallback model on Cloudflare's own GPUs, used when Gemini is overloaded.
+[ai]
+binding = "AI"
 
 [[d1_databases]]
 binding = "DB"
