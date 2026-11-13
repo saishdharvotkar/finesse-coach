@@ -44,10 +44,6 @@ export const sendTyping = (env: Env, chatId: number, threadId?: number) =>
     ...(threadId ? { message_thread_id: threadId } : {}),
   }).catch(() => undefined);
 
-/** Creates a topic. Works in a private chat only once threaded mode is on in @BotFather. */
-export const createTopic = (env: Env, chatId: number, name: string) =>
-  call<{ message_thread_id: number; name: string }>(env, "createForumTopic", { chat_id: chatId, name });
-
 
 /** Downloads a photo at a size good enough to judge food, without blowing the Worker CPU budget. */
 export async function downloadPhoto(env: Env, sizes: TgPhotoSize[]): Promise<{ mime: string; base64: string }> {
