@@ -92,15 +92,18 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
   await sendTyping(env, msg.chat.id, msg.message_thread_id);
   if (command === "/today") return reply(await morningBrief(env, user));
 
+  const topicIds = await getTopics(env, user.telegram_id);
+  const topic = TOPICS.find((t) => topicIds[t.key] === msg.message_thread_id)?.name;
+
   // "/backup <message>" (or a photo captioned "/backup ...") forces the free fallback model, to compare quality.
   const forceBackup = command === "/backup";
   const body = forceBackup ? text.replace(/^\/backup(@\S+)?\s*/i, "") : text;
 
   if (msg.photo?.length) {
     const image = await downloadPhoto(env, msg.photo);
-    return reply(await coachTurn(env, user, { text: body, image }, { forceBackup }));
+    return reply(await coachTurn(env, user, { text: body, image, topic }, { forceBackup }));
   }
-  if (body) return reply(await coachTurn(env, user, { text: body }, { forceBackup }));
+  if (body) return reply(await coachTurn(env, user, { text: body, topic }, { forceBackup }));
   if (forceBackup) return reply("Usage: /backup how was my run?");
   return reply("I can read text and photos for now.");
 }

@@ -93,7 +93,7 @@ function parseJson(raw: string): CoachResponse {
 export async function coachTurn(
   env: Env,
   user: db.User,
-  input: { text: string; image?: { mime: string; base64: string } },
+  input: { text: string; image?: { mime: string; base64: string }; topic?: string },
   opts: { forceBackup?: boolean } = {},
 ): Promise<string> {
   const now = localNow(env.COACH_TZ);
@@ -104,7 +104,8 @@ export async function coachTurn(
 
   const parts: Part[] = [];
   if (input.image) parts.push({ inline_data: { mime_type: input.image.mime, data: input.image.base64 } });
-  parts.push({ text: input.text || (input.image ? "(photo, no caption)" : "") });
+  const said = input.text || (input.image ? "(photo, no caption)" : "");
+  parts.push({ text: input.topic ? `[Topic: ${input.topic}]\n${said}` : said });
 
   const contents: Content[] = [
     ...history.map((m) => ({ role: m.role, parts: [{ text: m.content }] })),
