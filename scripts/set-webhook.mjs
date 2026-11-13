@@ -37,6 +37,7 @@ await tg("setWebhook", {
   drop_pending_updates: true,
 });
 await tg("setMyCommands", {
+  scope: { type: "all_private_chats" },
   commands: [
     { command: "today", description: "Readiness and today's plan" },
     { command: "reset", description: "Clear chat history (logs stay)" },
@@ -44,4 +45,11 @@ await tg("setMyCommands", {
     { command: "help", description: "What I can do" },
   ],
 });
+// In groups, only admins see the setup command.
+await tg("setMyCommands", { scope: { type: "all_group_chats" }, commands: [] });
+await tg("setMyCommands", {
+  scope: { type: "all_chat_administrators" },
+  commands: [{ command: "setup", description: "Set up this crew group (approved admins)" }],
+});
+await tg("deleteMyCommands", {}); // clear the old default-scope list
 console.log("Webhook set:", (await tg("getWebhookInfo", {})).url);

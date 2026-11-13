@@ -7,7 +7,7 @@ export type TgMessage = {
   /** Set when the message was sent inside a topic (groups with Topics, or bot DMs in threaded mode). */
   message_thread_id?: number;
   from?: { id: number; first_name: string };
-  chat: { id: number; type: "private" | "group" | "supergroup" | "channel" };
+  chat: { id: number; type: "private" | "group" | "supergroup" | "channel"; title?: string };
   text?: string;
   caption?: string;
   photo?: TgPhotoSize[];
@@ -44,6 +44,10 @@ export const sendTyping = (env: Env, chatId: number, threadId?: number) =>
     ...(threadId ? { message_thread_id: threadId } : {}),
   }).catch(() => undefined);
 
+
+/** Creates a topic in a group with Topics on (the bot needs the "Manage Topics" admin right). */
+export const createTopic = (env: Env, chatId: number, name: string) =>
+  call<{ message_thread_id: number; name: string }>(env, "createForumTopic", { chat_id: chatId, name });
 
 /** Downloads a photo at a size good enough to judge food, without blowing the Worker CPU budget. */
 export async function downloadPhoto(env: Env, sizes: TgPhotoSize[]): Promise<{ mime: string; base64: string }> {

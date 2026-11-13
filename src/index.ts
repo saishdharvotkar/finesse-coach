@@ -1,6 +1,7 @@
 import { coachTurn, morningBrief } from "./coach";
 import * as db from "./db";
 import type { Env } from "./env";
+import { handleGroupMessage } from "./groups";
 import { fetchRecent } from "./intervals";
 import { downloadPhoto, sendMessage, sendTyping, type TgMessage, type TgUpdate } from "./telegram";
 import { localNow } from "./time";
@@ -25,7 +26,11 @@ function isAllowed(env: Env, telegramId: number): boolean {
 
 async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
   const from = msg.from;
-  if (!from || msg.chat.type !== "private") return; // Groups come later.
+  if (!from) return;
+  if (msg.chat.type === "group" || msg.chat.type === "supergroup") {
+    return handleGroupMessage(env, msg, isAllowed(env, from.id));
+  }
+  if (msg.chat.type !== "private") return;
   const reply = (text: string) => sendMessage(env, msg.chat.id, text, msg.message_thread_id);
 
   if (!isAllowed(env, from.id)) {
