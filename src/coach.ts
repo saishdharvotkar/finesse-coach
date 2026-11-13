@@ -28,13 +28,13 @@ async function buildSystemPrompt(env: Env, user: db.User): Promise<string> {
     user.intervals_athlete_id && user.intervals_api_key
       ? fetchRecent(
           { athleteId: user.intervals_athlete_id, apiKey: user.intervals_api_key },
-          addDays(now.date, -28),
+          addDays(now.date, -21),
           now.date,
         )
           .then(({ wellness, activities }) =>
             garminSummary(
               wellness,
-              activities.filter((a) => a.start_date_local >= addDays(now.date, -14)),
+              activities.filter((a) => a.start_date_local >= addDays(now.date, -10)),
             ),
           )
           .catch((err: Error) => `Garmin data unavailable right now (${err.message}).`)
