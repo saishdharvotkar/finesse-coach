@@ -1,0 +1,26 @@
+name = "finesse-coach"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+# Hourly; the morning brief only fires 07:00–10:59 local time (see runMorningBriefs).
+[triggers]
+crons = ["0 * * * *"]
+
+[vars]
+COACH_TZ = "Australia/Sydney"
+GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_FALLBACK_MODELS = "gemini-3.5-flash,gemini-flash-lite-latest"
+# Telegram user ids allowed to talk to the bot (comma-separated). Not secret.
+ALLOWED_TELEGRAM_IDS = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "finesse-coach"
+database_id = "REPLACE_AFTER_wrangler_d1_create"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
+
+# Secrets (set once with `npx wrangler secret put NAME`, never committed):
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, GEMINI_API_KEY

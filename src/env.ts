@@ -1,0 +1,14 @@
+export interface Env {
+  DB: D1Database;
+  TELEGRAM_BOT_TOKEN: string;
+  TELEGRAM_WEBHOOK_SECRET: string;
+  GEMINI_API_KEY: string;
+  /** Primary model, e.g. gemini-3.8-flash. */
+  GEMINI_MODEL: string;
+  /** Comma-separated models to try when the primary is overloaded. */
+  GEMINI_FALLBACK_MODELS: string;
+  /** Comma-separated Telegram user ids allowed to use the bot. */
+  ALLOWED_TELEGRAM_IDS: string;
+  /** IANA timezone for dates, the morning brief and "today". */
+  COACH_TZ: string;
+}

@@ -1,0 +1,53 @@
+import type { Env } from "./env";
+import { chunk, toTelegramHtml } from "./format";
+
+export type TgPhotoSize = { file_id: string; width: number; height: number; file_size?: number };
+export type TgMessage = {
+  message_id: number;
+  from?: { id: number; first_name: string };
+  chat: { id: number; type: "private" | "group" | "supergroup" | "channel" };
+  text?: string;
+  caption?: string;
+  photo?: TgPhotoSize[];
+};
+export type TgUpdate = { update_id: number; message?: TgMessage };
+
+async function call<T>(env: Env, method: string, body: object): Promise<T> {
+  const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as { ok: boolean; result?: T; description?: string };
+  if (!data.ok) throw new Error(`Telegram ${method}: ${data.description}`);
+  return data.result as T;
+}
+
+export async function sendMessage(env: Env, chatId: number, markdown: string): Promise<void> {
+  for (const part of chunk(markdown)) {
+    try {
+      await call(env, "sendMessage", { chat_id: chatId, text: toTelegramHtml(part), parse_mode: "HTML" });
+    } catch {
+      // Malformed entities: fall back to plain text rather than dropping the reply.
+      await call(env, "sendMessage", { chat_id: chatId, text: part });
+    }
+  }
+}
+
+export const sendTyping = (env: Env, chatId: number) =>
+  call(env, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
+
+/** Downloads a photo at a size good enough to judge food, without blowing the Worker CPU budget. */
+export async function downloadPhoto(env: Env, sizes: TgPhotoSize[]): Promise<{ mime: string; base64: string }> {
+  const sorted = [...sizes].sort((a, b) => a.width - b.width);
+  const pick = [...sorted].reverse().find((s) => Math.max(s.width, s.height) <= 1280) ?? sorted[0]!;
+  const file = await call<{ file_path: string }>(env, "getFile", { file_id: pick.file_id });
+  const res = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${file.file_path}`);
+  if (!res.ok) throw new Error(`Photo download failed: ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return { mime: "image/jpeg", base64: btoa(binary) };
+}
