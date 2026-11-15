@@ -12,12 +12,16 @@ export type LlmResult = { text: string; label: string | null; provider: string }
 const stepId = (s: Step) => (s.provider === "groq" ? `groq:${s.model}` : s.provider);
 const stepLabel = (s: Step) => (s.provider === "gemini" ? "Gemini" : s.label);
 
-/** Valid means: JSON object with a non-empty string "reply" (when a schema was requested). */
-function isValid(text: string, wantsJson: boolean): boolean {
-  if (!wantsJson) return text.trim().length > 0;
+/**
+ * Valid means: non-empty text; with a schema, parseable JSON; and when the schema
+ * has a "reply" field (coach answers), a non-empty reply.
+ */
+function isValid(text: string, schema?: object): boolean {
+  if (!schema) return text.trim().length > 0;
   try {
     const r = JSON.parse(text) as { reply?: unknown };
-    return typeof r.reply === "string" && r.reply.trim().length > 0;
+    const needsReply = Boolean((schema as { properties?: Record<string, unknown> }).properties?.reply);
+    return !needsReply || (typeof r.reply === "string" && r.reply.trim().length > 0);
   } catch {
     return false;
   }
@@ -69,7 +73,7 @@ export async function complete(
     const started = Date.now();
     try {
       const text = await runStep(env, step, req, Math.min(STEP_TIMEOUT_MS[kind], remaining));
-      if (!isValid(text, Boolean(req.responseSchema))) throw new Error("invalid JSON answer");
+      if (!isValid(text, req.responseSchema)) throw new Error("invalid JSON answer");
       await logCall(env, opts.userId ?? null, kind, step, true, Date.now() - started);
       const isFirst = (i === 0 && !opts.forceBackup) || Boolean(opts.only);
       return { text, label: isFirst ? null : stepLabel(step), provider: stepId(step) };
