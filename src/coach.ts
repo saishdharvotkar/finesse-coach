@@ -93,6 +93,8 @@ async function buildSystemPrompt(env: Env, user: db.User, kind: Kind, fixture?: 
     section("Personal coach rules", docs.coach_rules),
     section("Profile", docs.profile),
     section("Lab results", docs.labs),
+    // Body scans matter for goal and training questions, not for rating a single meal; skip them where tokens are tight.
+    kind === "photo" || kind === "web" ? "" : section("Body composition scans", docs.body),
     section("Plan", docs.plan),
     section("Right now", `${now.weekday} ${now.date}, ${now.time} (${env.COACH_TZ}). Name: ${user.name}.`),
     section("Garmin data (Intervals.icu)", garmin),

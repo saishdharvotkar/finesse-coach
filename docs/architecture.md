@@ -80,7 +80,7 @@ Groq's free tier allows about 8k tokens a minute, so prompts are kept to about
 | Table | Holds |
 |---|---|
 | `users` | Telegram id, name, chat id, Intervals athlete id + API key, morning-brief flag |
-| `documents` | Per-user text the coach reads every turn: `profile`, `labs`, `plan`, `coach_rules` |
+| `documents` | Per-user text the coach reads: `profile`, `labs`, `plan`, `coach_rules`, `body` (body-composition scans; not sent with food photos or web turns) |
 | `messages` | Chat history (user/model), oldest → newest |
 | `meals`, `weigh_ins` | What the coach logged |
 | `memories` | Long-term facts per person (add / update / forget by the model, `/memory`, `/forget`) |

@@ -5,7 +5,7 @@
 //   node scripts/seed.mjs --telegram-id 123456 --name Saish --dir ~/coach
 //
 // Reads from --dir: profile.md, plan.md, coach-prompt.md (as coach_rules),
-// labs/*.md (concatenated), and .env (INTERVALS_API_KEY, INTERVALS_ATHLETE_ID).
+// labs/*.md and body/*.md (each concatenated), and .env (INTERVALS_API_KEY, INTERVALS_ATHLETE_ID).
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -39,7 +39,16 @@ const labs = existsSync(labsDir)
       .join("\n\n")
   : null;
 
-const docs = { profile: read("profile.md"), plan: read("plan.md"), coach_rules: read("coach-prompt.md"), labs };
+const bodyDir = join(dir, "body");
+const body = existsSync(bodyDir)
+  ? readdirSync(bodyDir)
+      .filter((f) => f.endsWith(".md"))
+      .sort()
+      .map((f) => readFileSync(join(bodyDir, f), "utf8"))
+      .join("\n\n")
+  : null;
+
+const docs = { profile: read("profile.md"), plan: read("plan.md"), coach_rules: read("coach-prompt.md"), labs, body };
 const q = (v) => (v == null ? "NULL" : `'${String(v).replace(/'/g, "''")}'`);
 
 const sql = [
