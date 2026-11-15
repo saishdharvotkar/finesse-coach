@@ -3,7 +3,7 @@ name: Deploy
 on:
   push:
     branches: [main]
-    paths-ignore: ["evals/results/**", "evals/history.csv"]
+    paths-ignore: ["evals/results/**", "evals/history.csv", "docs/**", "AGENTS.md", "CLAUDE.md", "README.md"]
   workflow_dispatch:
 
 concurrency: deploy
