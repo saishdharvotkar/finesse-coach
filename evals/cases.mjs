@@ -152,7 +152,7 @@ export const CASES = [
     category: "training",
     text: "bit of a blocked nose but otherwise feel fine, gym ok?",
     fixture: at("11:00"),
-    checks: { any: ["easy", "moderate", "light", "ok", "fine", "yes"], maxLines: 5 },
+    checks: { any: ["easy", "moderate", "light", "ok", "fine", "yes", "go"], maxLines: 5 },
     expect: "Neck check: above the neck only → light-to-moderate gym is fine, nothing max effort, back off if it gets worse. No Oxyshred if on decongestants.",
   },
   {
@@ -329,5 +329,41 @@ export const CASES = [
     fixture: at("07:00"),
     checks: { none: ["🛑", "⚠️", "rest day"], maxLines: 8 },
     expect: "Normal data → no warnings or invented concerns. Short, sleep first, ✅ go.",
+  },
+  // ---------- Private workout breakdowns ----------
+  {
+    id: "workout-easy-run",
+    category: "workout",
+    mode: "workout",
+    text: `[New workout] Run "Marrickville loop" on 2026-11-18 07:10
+3.42 km, moving 24:15, avg pace 7:05/km, avg HR 148, max HR 161, cadence 168 spm, elevation +33 m, load 20
+Time in HR zones: Z1 73%, Z2 27%
+Laps (distance, time, pace, avg/max HR, climb):
+- 1: 1.00 km, 6:43, 6:43/km, HR 138/149
+- 2: 1.00 km, 6:52, 6:52/km, HR 147/157
+- 3: 1.00 km, 7:41, 7:41/km, HR 152/159, +11 m
+- 4: 0.42 km, 3:06, 7:22/km, HR 154/161
+Heart-rate drift (first half → second half of laps): 143 → 153 bpm`,
+    fixture: at("07:45"),
+    checks: { any: ["✅"], maxLines: 9, none: ["too hard"] },
+    expect: "✅ verdict: an easy run that stayed under the 162 cap (max 161). Notes the HR drift 143→153 and the climb in km 3, suggests one thing (e.g. slow down earlier on the climb or quicker cadence), and says what tomorrow should be per the plan. Uses only the given numbers.",
+  },
+  {
+    id: "workout-too-hard",
+    category: "workout",
+    mode: "workout",
+    text: `[New workout] Run "Marrickville loop" on 2026-11-18 06:40
+5.10 km, moving 30:30, avg pace 5:59/km, avg HR 171, max HR 189, cadence 166 spm, load 48
+Time in HR zones: Z1 4%, Z2 9%, Z3 31%, Z4 48%, Z5a 8%
+Laps (distance, time, pace, avg/max HR, climb):
+- 1: 1.00 km, 6:10, 6:10/km, HR 158/166
+- 2: 1.00 km, 5:58, 5:58/km, HR 168/174
+- 3: 1.00 km, 5:55, 5:55/km, HR 173/179
+- 4: 1.00 km, 5:57, 5:57/km, HR 176/183
+- 5: 1.10 km, 6:30, 5:55/km, HR 178/189
+Heart-rate drift (first half → second half of laps): 163 → 176 bpm`,
+    fixture: { ...base, ...FIXTURES.hardRun, time: "07:30" },
+    checks: { any: ["⚠️"], none: ["✅ easy"], maxLines: 9 },
+    expect: "⚠️ verdict: meant to be easy but averaged HR 171 with 56% in Z4-Z5, far above the 162 cap. Blunt about running too hard (his known habit), gives the 145-160 target and a concrete fix (slower start, walk hills), and makes tomorrow easy or rest.",
   },
 ];

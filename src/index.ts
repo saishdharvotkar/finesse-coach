@@ -1,9 +1,10 @@
-import { coachTurn, type Fixture, morningBrief, runTurn } from "./coach";
+import { coachTurn, type Fixture, morningBrief, runTurn, workoutBreakdown } from "./coach";
 import { complete } from "./llm";
 import * as db from "./db";
 import type { Env } from "./env";
 import { foodDetails, getTargets } from "./food";
 import { handleGroupMessage } from "./groups";
+import { runWorkoutPosts } from "./workouts";
 import { fetchWellness } from "./intervals";
 import { transcribe } from "./tools";
 import {
@@ -16,7 +17,8 @@ import {
   type TgMessage,
   type TgUpdate,
 } from "./telegram";
-import { localNow } from "./time";
+import { readiness, trainingTotals } from "./summary";
+import { localNow, weekdayIndex } from "./time";
 
 const HELP = [
   "I'm your coach. Just talk to me:",
@@ -205,7 +207,7 @@ async function runMorningBriefs(env: Env): Promise<void> {
 }
 
 type EvalRequest = {
-  mode?: "turn" | "brief";
+  mode?: "turn" | "brief" | "workout";
   text?: string;
   image?: { mime: string; base64: string };
   fixture?: Fixture;
@@ -220,9 +222,22 @@ async function runEval(env: Env, body: EvalRequest) {
   const user = await db.getUser(env.DB, ownerId);
   if (!user) throw new Error("owner not set up");
   const started = Date.now();
+  const f = body.fixture;
+  const facts = f?.date
+    ? [
+        ...readiness(f.wellness ?? [], f.date).lines,
+        ...trainingTotals(f.activities ?? [], f.date, weekdayIndex(f.weekday ?? "Monday")),
+        `Food logged today before this message: ${(f.meals ?? []).map((m) => `${m.description} (${m.verdict}, sat fat ${m.sat_fat_g} g)`).join("; ") || "none"}.`,
+        `Weigh-ins on record: ${(f.weights ?? []).map((w) => `${w.local_date} ${w.kg} kg`).join(", ") || "none"}.`,
+      ].join("\n")
+    : "";
+  if (body.mode === "workout") {
+    const text = await workoutBreakdown(env, user, body.text ?? "", { dryRun: true, fixture: body.fixture, only: body.only });
+    return { reply: text, kind: "workout", facts, ms: Date.now() - started };
+  }
   if (body.mode === "brief") {
     const b = await morningBrief(env, user, { dryRun: true, fixture: body.fixture, only: body.only });
-    return { reply: b.text, provider: b.provider, kind: "brief", ms: Date.now() - started };
+    return { reply: b.text, provider: b.provider, kind: "brief", facts, ms: Date.now() - started };
   }
   const t = await runTurn(
     env,
@@ -231,7 +246,7 @@ async function runEval(env: Env, body: EvalRequest) {
     { dryRun: true, fixture: body.fixture ?? {}, only: body.only },
   );
   const { reply: raw, ...logged } = t.res;
-  return { reply: t.text, raw_reply: raw, ...logged, provider: t.provider, kind: t.kind, ms: Date.now() - started };
+  return { reply: t.text, raw_reply: raw, ...logged, provider: t.provider, kind: t.kind, facts, ms: Date.now() - started };
 }
 
 /** Benchmark grader: one model call with the judge's prompt and schema. */
@@ -277,6 +292,6 @@ export default {
   },
 
   async scheduled(_event, env, ctx): Promise<void> {
-    ctx.waitUntil(runMorningBriefs(env));
+    ctx.waitUntil(Promise.allSettled([runMorningBriefs(env), runWorkoutPosts(env)]));
   },
 } satisfies ExportedHandler<Env>;

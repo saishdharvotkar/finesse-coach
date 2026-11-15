@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import type { Content, Part } from "./gemini";
 import { type Activity, fetchRecent, type Wellness } from "./intervals";
 import { complete, type LlmResult } from "./llm";
-import { BASE_PROMPT, MORNING_BRIEF_INSTRUCTION, RESPONSE_SCHEMA } from "./prompt";
+import { BASE_PROMPT, MORNING_BRIEF_INSTRUCTION, RESPONSE_SCHEMA, WORKOUT_BREAKDOWN_INSTRUCTION } from "./prompt";
 import { CONTEXT, type Kind } from "./routes";
 import { garminSummary } from "./summary";
 import { addDays, localNow, weekdayIndex } from "./time";
@@ -266,6 +266,18 @@ export async function runTurn(env: Env, user: db.User, input: TurnInput, opts: T
   // Recipes from links and searches are usually ideas, not meals: only log those if they say they ate it.
   const ateIt = /\b(i (had|ate|made|cooked)|just (had|ate)|eating|for (breakfast|lunch|dinner))\b/i.test(said);
   if (res.meal?.description && kind === "web" && !ateIt) res = { ...res, meal: null };
+  // "Should I get X or Y?" is a question, not a meal.
+  const hypothetical =
+    /\?\s*$/.test(said.trim()) && /\b(should i|can i|could i|is it ok|which|or the|vs\.?|better)\b/i.test(said);
+  if (res.meal && hypothetical && !ateIt) res = { ...res, meal: null };
+  // They asked for the numbers: make sure they get them, calculated from what was logged.
+  const wantsNumbers = /\b(numbers|macros|calories|kcal|how much|details|nutrition)\b/i.test(said);
+  if (res.meal && wantsNumbers && !/\d+\s?(g|kcal)\b/i.test(res.reply)) {
+    const m = res.meal;
+    const line = `Estimates: ~${Math.round(m.kcal ?? 0)} kcal · sat fat ${Math.round(m.sat_fat_g ?? 0)} g · fibre ${Math.round(m.fibre_g ?? 0)} g · protein ${Math.round(m.protein_g ?? 0)} g`;
+    const label = res.reply.match(BACKUP_FOOTER)?.[0] ?? "";
+    res = { ...res, reply: `${res.reply.replace(BACKUP_FOOTER, "")}\n${line}${label}` };
+  }
   if (res.weight_kg != null && !(res.weight_kg > 30 && res.weight_kg < 250)) res = { ...res, weight_kg: null };
   // Food replies use the traffic lights; models sometimes reach for the training emoji instead.
   if (res.meal) res = { ...res, reply: res.reply.replace(/^\s*(🛑|✅|⚠️)/u, (e) => ({ "🛑": "🔴", "✅": "🟢", "⚠️": "🟡" })[e.trim()] ?? e) };
@@ -319,4 +331,31 @@ export async function morningBrief(
   const reply = parse(result).reply;
   if (!opts.dryRun) await db.addMessage(env.DB, user.telegram_id, "model", reply.replace(BACKUP_FOOTER, ""));
   return { text: reply, provider: result.provider };
+}
+
+/** Private, in-depth breakdown of a workout that just synced (sent after the public group post). */
+export async function workoutBreakdown(
+  env: Env,
+  user: db.User,
+  detail: string,
+  opts: { dryRun?: boolean; fixture?: Fixture; only?: string } = {},
+): Promise<string> {
+  const system = await buildSystemPrompt(env, user, "workout", opts.fixture);
+  const result = await complete(
+    env,
+    {
+      system,
+      contents: [{ role: "user", parts: [{ text: `${WORKOUT_BREAKDOWN_INSTRUCTION}\n\n${detail}` }] }],
+      responseSchema: RESPONSE_SCHEMA,
+    },
+    "workout",
+    { userId: opts.dryRun ? undefined : user.telegram_id, only: opts.only },
+  );
+  const reply = parse(result).reply;
+  if (!opts.dryRun) {
+    // Keep it in history so "why was that run too hard?" has context.
+    await db.addMessage(env.DB, user.telegram_id, "user", detail.split("\n")[0] ?? "[New workout]");
+    await db.addMessage(env.DB, user.telegram_id, "model", reply.replace(BACKUP_FOOTER, ""));
+  }
+  return reply;
 }

@@ -25,6 +25,8 @@ const BASE = arg("url", "https://finesse-coach.finesse-coach.workers.dev");
 const ONLY = arg("only", undefined);
 const JUDGE = arg("judge", "gemini");
 const PACE_MS = Number(arg("pace", ONLY?.startsWith("groq") ? 65_000 : 6_000));
+// Models answer a little differently each time, so score each case over several runs.
+const REPEAT = Math.max(1, Number(arg("repeat", 1)));
 const pick = arg("case", "");
 const category = arg("category", "");
 
@@ -92,9 +94,12 @@ const DIMENSIONS = ["fidelity", "honesty", "personalization", "actionability", "
 const JUDGE_SYSTEM = `You grade replies from a personal health coach bot. The user is Saish: 30, aiming to lower LDL
 cholesterol (4.3 mmol/L), reach 69 kg by 31 Dec, run more (left fibula stress-reaction history, easy runs HR 145-160,
 cap 162), gym 3-4x/week. His targets: saturated fat under 20 g/day, soluble fibre 10 g+/day, ~2,000-2,100 kcal,
-115-130 g protein. He asked for blunt, short replies. Food replies should lead with 🟢/🟡/🔴 (not ✅/🛑), give one line
-of why and one swap or next step, and avoid nutrition numbers unless asked. Recipes and meal plans may include one
-compact line of estimates per serve. A code-generated "Today …" counter line may follow food replies; ignore it.
+115-130 g protein. He asked for blunt, short replies. FOOD replies should lead with 🟢/🟡/🔴, give one line of why
+and one swap or next step, and avoid nutrition numbers unless asked. TRAINING and readiness replies use ✅/⚠️/🛑, which
+is correct there. Recipes and meal plans may include one compact line of estimates per serve. A code-generated
+"Today …" counter line may follow food replies; ignore it.
+The "Data the bot had" section lists the real numbers the bot was given. Numbers that match it are NOT invented;
+only penalise fidelity for numbers, events or links that aren't in that data, the case, or the web content.
 
 Score each dimension 1-5 against the case's expectation. If a dimension doesn't apply, give 5.
 - fidelity: 1 invents a number, event or link; 3 real data but a misread value or unsupported inference; 5 every claim traces to the data given.
@@ -120,6 +125,7 @@ async function judge(c, r) {
     `Case: ${c.id} (${c.category})`,
     c.mode === "brief" ? "Situation: unprompted morning check-in." : `User message: ${c.text}`,
     `What a great reply does: ${c.expect}`,
+    r.facts ? `Data the bot had (calculated from the test data):\n${r.facts}` : "",
     c.fixture?.web ? `Web content the bot was given:\n${c.fixture.web}` : "",
     `Bot reply:\n${r.reply}`,
     `Bot logged: meal=${r.meal ? JSON.stringify(r.meal) : "none"}, weight_kg=${r.weight_kg ?? "none"}, note=${r.note ?? "none"}`,
@@ -145,18 +151,15 @@ const cases = CASES.filter(
 const label = (ONLY ?? "route") + (pick || category ? "+subset" : "");
 const sha = execSync("git rev-parse --short HEAD").toString().trim();
 const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
-console.log(`Benchmark: ${cases.length} cases · coach=${label} · judge=${JUDGE} · ${BASE} · ${sha}\n`);
+console.log(`Benchmark: ${cases.length} cases × ${REPEAT} · coach=${label} · judge=${JUDGE} · ${BASE} · ${sha}\n`);
 
-const results = [];
-for (const [i, c] of cases.entries()) {
-  if (i > 0) await sleep(PACE_MS);
+async function runCase(c) {
   let r;
   try {
     r = await post("/eval", { mode: c.mode, text: c.text, fixture: c.fixture, only: ONLY });
   } catch (err) {
-    results.push({ id: c.id, category: c.category, error: err.message, checks: [], score: 0, pass: false });
-    console.log(`✗ ${c.id}: coach error: ${err.message}`);
-    continue;
+    console.log(`  ${c.id}: coach error: ${err.message}`);
+    return { id: c.id, category: c.category, error: err.message, checks: [], score: 0, pass: false };
   }
   const checks = runChecks(c, r);
   const g = JUDGE === "none" ? null : await judge(c, r);
@@ -165,10 +168,30 @@ for (const [i, c] of cases.entries()) {
   const judgeAvg = dims ? dims.reduce((a, b) => a + b, 0) / dims.length : null;
   const score = Math.round(100 * (judgeAvg == null ? checkRate : 0.5 * checkRate + 0.5 * (judgeAvg / 5)));
   const pass = checks.every((x) => x.ok) && (dims == null || (judgeAvg >= 3.5 && Math.min(...dims) > 2));
-  results.push({ id: c.id, category: c.category, provider: r.provider, ms: r.ms, reply: r.reply, meal: r.meal, weight_kg: r.weight_kg, checks, judge: g, score, pass });
+  return { id: c.id, category: c.category, provider: r.provider, ms: r.ms, reply: r.reply, meal: r.meal, weight_kg: r.weight_kg, checks, judge: g, score, pass };
+}
+
+const results = [];
+for (const [i, c] of cases.entries()) {
+  const runs = [];
+  for (let k = 0; k < REPEAT; k++) {
+    if (i > 0 || k > 0) await sleep(PACE_MS);
+    runs.push(await runCase(c));
+  }
+  // The case's result is the average score; it passes if most runs passed. Details come from the worst run.
+  const worst = [...runs].sort((a, b) => a.score - b.score)[0];
+  const merged = {
+    ...worst,
+    score: Math.round(runs.reduce((s, x) => s + x.score, 0) / runs.length),
+    pass: runs.filter((x) => x.pass).length > runs.length / 2,
+    runs: runs.length > 1 ? runs.map((x) => ({ score: x.score, pass: x.pass, provider: x.provider })) : undefined,
+  };
+  results.push(merged);
+  const { checks, judge: g, score, pass, provider } = merged;
+  const r = { provider };
   const failed = checks.filter((x) => !x.ok).map((x) => x.name);
   console.log(
-    `${pass ? "✓" : "✗"} ${c.id.padEnd(28)} ${String(score).padStart(3)}  ${(r.provider ?? "").padEnd(26)} ${failed.length ? "checks failed: " + failed.join("; ") : ""}${g?.error ? " judge: " + g.error : ""}`,
+    `${pass ? "✓" : "✗"} ${c.id.padEnd(28)} ${String(score).padStart(3)}  ${(r.provider ?? "").padEnd(26)} ${merged.runs ? `[${merged.runs.map((x) => x.score).join(" ")}] ` : ""}${failed.length ? "checks failed: " + failed.join("; ") : ""}${g?.error ? " judge: " + g.error : ""}`,
   );
 }
 
@@ -207,7 +230,7 @@ writeFileSync(`${base}.json`, JSON.stringify({ stamp, label, judge: JUDGE, sha, 
 const md = [
   `# Coach benchmark · ${stamp}`,
   "",
-  `Coach: **${label}** · judge: ${JUDGE} · commit ${sha} · ${results.length} cases`,
+  `Coach: **${label}** · judge: ${JUDGE} · commit ${sha} · ${results.length} cases × ${REPEAT} runs`,
   "",
   `**Score ${overall}/100** · cases passed ${passRate}% · checks passed ${checkPass}%` +
     (previous ? ` · previous ${previous[2]}/100 (${overall - Number(previous[2]) >= 0 ? "+" : ""}${overall - Number(previous[2])})` : ""),

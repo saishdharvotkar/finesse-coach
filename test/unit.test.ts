@@ -6,6 +6,7 @@ import { garminSummary, readiness } from "../src/summary";
 import { addDays, localNow } from "../src/time";
 import { findUrls, wantsSearch } from "../src/tools";
 import { toJsonSchema } from "../src/workers-ai";
+import { daysTrained, publicPost, workoutDetailText } from "../src/workouts";
 
 describe("findUrls", () => {
   it("finds links, strips trailing punctuation, dedupes and caps at two", () => {
@@ -157,5 +158,48 @@ describe("dailyCounter", () => {
   });
   it("lists the actual numbers in the details view", () => {
     expect(foodDetails([meal("green", 4, 6)], t)).toContain("sat fat 4 of 20 g");
+  });
+});
+
+describe("workout posts", () => {
+  const runAct = {
+    id: "i1",
+    start_date_local: "2026-11-13T09:02:54",
+    type: "Run",
+    name: "Sydney Running",
+    distance: 3423.77,
+    moving_time: 1455,
+    average_heartrate: 148,
+    max_heartrate: 161,
+    average_cadence: 83.8,
+    icu_hr_zone_times: [1060, 397, 0, 0, 0, 0, 0],
+  };
+  it("writes a short public post with the weekly count", () => {
+    expect(publicPost("Saish", runAct, 2, 3)).toBe("🏃 **Saish** ran **3.4 km** · 24:15 · 7:05/km · avg HR 148\n**2/3** this week");
+    expect(publicPost("Saish", runAct, 3, 3)).toContain("**3/3** this week ✅");
+  });
+  it("counts distinct training days since Monday", () => {
+    const acts = [
+      { ...runAct, start_date_local: "2026-11-09T07:00:00" },
+      { ...runAct, start_date_local: "2026-11-09T12:00:00" },
+      { ...runAct, start_date_local: "2026-11-13T09:00:00" },
+      { ...runAct, start_date_local: "2026-11-08T09:00:00" },
+    ];
+    expect(daysTrained(acts, "2026-11-13", "Friday")).toBe(2);
+  });
+  it("gives the coach laps, zones, cadence and drift", () => {
+    const text = workoutDetailText({
+      ...runAct,
+      icu_intervals: [
+        { distance: 1000, moving_time: 403, average_heartrate: 138, max_heartrate: 149 },
+        { distance: 1000, moving_time: 412, average_heartrate: 147, max_heartrate: 157 },
+        { distance: 1000, moving_time: 461, average_heartrate: 152, max_heartrate: 159 },
+        { distance: 420, moving_time: 186, average_heartrate: 154, max_heartrate: 161 },
+      ],
+    });
+    expect(text).toContain("cadence 168 spm");
+    expect(text).toContain("Z1 73%, Z2 27%");
+    expect(text).toContain("- 1: 1.00 km, 6:43, 6:43/km, HR 138/149");
+    expect(text).toContain("143 → 153 bpm");
   });
 });

@@ -40,6 +40,9 @@ export async function handleGroupMessage(env: Env, msg: TgMessage, isApprovedAdm
   )
     .bind(msg.chat.id, title, msg.from.id)
     .run();
+  await env.DB.prepare("INSERT OR IGNORE INTO group_members (chat_id, user_id) VALUES (?, ?)")
+    .bind(msg.chat.id, msg.from.id)
+    .run();
   const group = (await getGroup(env.DB, msg.chat.id))!;
 
   const created: string[] = [];

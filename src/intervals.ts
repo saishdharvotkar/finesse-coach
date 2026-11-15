@@ -13,6 +13,8 @@ export type Wellness = {
 
 export type Activity = {
   id: string;
+  /** UTC start, e.g. 2026-11-13T22:02:54Z */
+  start_date?: string;
   start_date_local: string;
   type: string;
   name: string;
@@ -22,7 +24,21 @@ export type Activity = {
   max_heartrate?: number | null;
   icu_training_load?: number | null;
   icu_hr_zone_times?: number[] | null;
+  average_cadence?: number | null;
+  total_elevation_gain?: number | null;
 };
+
+/** A lap or detected interval inside an activity. */
+export type Lap = {
+  type?: string;
+  distance?: number | null;
+  moving_time?: number | null;
+  average_heartrate?: number | null;
+  max_heartrate?: number | null;
+  average_cadence?: number | null;
+  total_elevation_gain?: number | null;
+};
+export type ActivityDetail = Activity & { icu_intervals?: Lap[] | null };
 
 export type IntervalsAccount = { athleteId: string; apiKey: string };
 
@@ -39,6 +55,18 @@ async function get<T>(account: IntervalsAccount, path: string, params: Record<st
   if (!res.ok) throw new Error(`Intervals ${path} returned ${res.status}`);
   return (await res.json()) as T;
 }
+
+/** One activity with its laps/intervals. */
+export async function fetchActivityDetail(account: IntervalsAccount, id: string): Promise<ActivityDetail> {
+  const res = await fetch(`https://intervals.icu/api/v1/activity/${id}?intervals=true`, {
+    headers: { Authorization: `Basic ${btoa(`API_KEY:${account.apiKey}`)}`, "User-Agent": "finesse-coach/0.1" },
+  });
+  if (!res.ok) throw new Error(`Intervals activity ${id} returned ${res.status}`);
+  return (await res.json()) as ActivityDetail;
+}
+
+export const fetchActivities = (account: IntervalsAccount, oldest: string, newest: string) =>
+  get<Activity[]>(account, "activities", { oldest, newest });
 
 export const fetchWellness = (account: IntervalsAccount, oldest: string, newest: string) =>
   get<Wellness[]>(account, "wellness", { oldest, newest });

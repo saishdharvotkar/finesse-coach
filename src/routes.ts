@@ -10,7 +10,7 @@
  * 6. Every attempt is logged to the llm_calls table (provider, model, ok, ms).
  */
 
-export type Kind = "photo" | "text" | "web" | "brief";
+export type Kind = "photo" | "text" | "web" | "brief" | "workout";
 
 export type Step =
   | { provider: "gemini" } // races the GEMINI_MODEL + GEMINI_FALLBACK_MODELS list internally
@@ -27,10 +27,11 @@ export const ROUTES: Record<Kind, Step[]> = {
   text: [GEMINI, GROQ_TEXT, GROQ_VISION, WORKERS_AI],
   web: [GEMINI, GROQ_TEXT, GROQ_VISION, WORKERS_AI], // messages with search results or a linked page
   brief: [GEMINI, GROQ_TEXT, WORKERS_AI],
+  workout: [GEMINI, GROQ_TEXT, WORKERS_AI], // private breakdown after a new activity
 };
 
 /** Max time per step. Longer answers (meal plans, morning check-ins) get more. */
-export const STEP_TIMEOUT_MS: Record<Kind, number> = { photo: 10_000, text: 10_000, web: 12_000, brief: 12_000 };
+export const STEP_TIMEOUT_MS: Record<Kind, number> = { photo: 10_000, text: 10_000, web: 12_000, brief: 12_000, workout: 12_000 };
 export const TOTAL_BUDGET_MS = 22_000;
 export const COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -40,4 +41,5 @@ export const CONTEXT: Record<Kind, { wellnessDays: number; activityDays: number;
   text: { wellnessDays: 7, activityDays: 10, history: 10 },
   web: { wellnessDays: 1, activityDays: 0, history: 4 },
   brief: { wellnessDays: 7, activityDays: 7, history: 0 },
+  workout: { wellnessDays: 3, activityDays: 10, history: 0 },
 };
