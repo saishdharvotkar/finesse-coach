@@ -1,8 +1,7 @@
 import type { Env } from "./env";
-import type { Content } from "./gemini";
+import type { LlmRequest } from "./llm";
+import { toChatMessages } from "./openai-format";
 
-type ChatPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-type ChatMessage = { role: "system" | "user" | "assistant"; content: string | ChatPart[] };
 type SchemaNode = {
   type?: string;
   nullable?: boolean;
@@ -25,36 +24,11 @@ export function toJsonSchema(node: SchemaNode): object {
   return node.nullable ? { anyOf: [out, { type: "null" }] } : out;
 }
 
-function toMessages(system: string, contents: Content[]): ChatMessage[] {
-  return [
-    { role: "system", content: system },
-    ...contents.map((c): ChatMessage => {
-      const role = c.role === "model" ? "assistant" : "user";
-      const hasImage = c.parts.some((p) => "inline_data" in p);
-      if (!hasImage) {
-        return { role, content: c.parts.map((p) => ("text" in p ? p.text : "")).join("\n") };
-      }
-      return {
-        role,
-        content: c.parts.map(
-          (p): ChatPart =>
-            "text" in p
-              ? { type: "text", text: p.text }
-              : { type: "image_url", image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } },
-        ),
-      };
-    }),
-  ];
-}
-
 /** Free fallback that runs on Cloudflare's own GPUs (Workers AI binding). */
-export async function generateWorkersAi(
-  env: Env,
-  req: { system: string; contents: Content[]; responseSchema?: object },
-): Promise<string> {
+export async function generateWorkersAi(env: Env, req: LlmRequest): Promise<string> {
   const ai = env.AI as unknown as { run(model: string, inputs: object): Promise<{ response?: unknown }> };
   const out = await ai.run(env.WORKERS_AI_MODEL, {
-    messages: toMessages(req.system, req.contents),
+    messages: toChatMessages(req.system, req.contents),
     max_tokens: 1200,
     ...(req.responseSchema
       ? { response_format: { type: "json_schema", json_schema: toJsonSchema(req.responseSchema as SchemaNode) } }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chunk, toTelegramHtml } from "../src/format";
-import { garminSummary } from "../src/summary";
+import { toContents } from "../src/coach";
+import { garminSummary, readiness } from "../src/summary";
 import { addDays, localNow } from "../src/time";
 import { toJsonSchema } from "../src/workers-ai";
 
@@ -45,8 +46,44 @@ describe("time", () => {
   });
 });
 
+describe("readiness", () => {
+  const base = [
+    { id: "2026-11-10", restingHR: 52, hrv: 55, sleepSecs: 7 * 3600 },
+    { id: "2026-11-11", restingHR: 52, hrv: 53, sleepSecs: 7 * 3600 },
+    { id: "2026-11-12", restingHR: 54, hrv: 51, sleepSecs: 7 * 3600 },
+  ];
+  it("says go when last night is normal", () => {
+    expect(readiness([...base, { id: "2026-11-13", restingHR: 51, hrv: 58, sleepSecs: 7.2 * 3600 }], "2026-11-13").verdict).toBe("✅ go");
+  });
+  it("flags an easy day for short sleep alone", () => {
+    expect(readiness([...base, { id: "2026-11-13", restingHR: 52, hrv: 53, sleepSecs: 5.5 * 3600 }], "2026-11-13").verdict).toContain("short sleep");
+  });
+  it("says rest when HRV is low and resting HR is high together", () => {
+    expect(readiness([...base, { id: "2026-11-13", restingHR: 60, hrv: 38, sleepSecs: 7 * 3600 }], "2026-11-13").verdict).toContain("🛑");
+  });
+  it("reports unsynced data instead of guessing", () => {
+    expect(readiness(base, "2026-11-13").verdict).toContain("hasn't synced");
+  });
+});
+
+describe("toContents", () => {
+  it("drops leading model turns and merges same-side turns", () => {
+    expect(
+      toContents([
+        { role: "model", content: "morning brief" },
+        { role: "user", content: "a" },
+        { role: "user", content: "b" },
+        { role: "model", content: "c" },
+      ]),
+    ).toEqual([
+      { role: "user", parts: [{ text: "a" }, { text: "b" }] },
+      { role: "model", parts: [{ text: "c" }] },
+    ]);
+  });
+});
+
 describe("garminSummary", () => {
-  it("includes baselines, newest wellness first, and run pace", () => {
+  it("includes readiness, newest wellness first, and run pace", () => {
     const text = garminSummary(
       [
         { id: "2026-11-12", restingHR: 55, hrv: 50, sleepSecs: 22800 },
@@ -65,8 +102,12 @@ describe("garminSummary", () => {
           icu_hr_zone_times: [1060, 397, 0, 0, 0, 0, 0],
         },
       ],
+      { today: "2026-11-13", weekdayIndex: 4, wellnessDays: 7, activityDays: 10 },
     );
-    expect(text).toContain("HRV 55 ms, resting HR 52, sleep 6.7 h");
+    expect(text).toContain("HRV: 59 ms vs baseline 50 (+9)");
+    expect(text).toContain("Resting HR: 49 vs baseline 55 (-6)");
+    expect(text).toContain("Verdict: ✅ go");
+    expect(text).toContain("This week (since Monday 2026-11-09): 1 sessions, running 3.4 km over 1 runs");
     expect(text.indexOf("2026-11-13: 49")).toBeLessThan(text.indexOf("2026-11-12: 55"));
     expect(text).toContain("3.4 km, 24 min, 7:05/km, avg HR 148 (max 161), HR zones % 73/27/0/0/0/0/0");
   });

@@ -1,5 +1,9 @@
 export type LocalNow = { date: string; hour: number; weekday: string; time: string };
 
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** 0 for Monday … 6 for Sunday. */
+export const weekdayIndex = (weekday: string) => Math.max(0, WEEKDAYS.indexOf(weekday));
+
 export function localNow(tz: string, now = new Date()): LocalNow {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", {

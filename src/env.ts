@@ -7,6 +7,8 @@ export interface Env {
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_WEBHOOK_SECRET: string;
   GEMINI_API_KEY: string;
+  /** Optional: Groq free tier, used as the second step in routes.ts when set. */
+  GROQ_API_KEY?: string;
   /** Primary model, e.g. gemini-3.8-flash. */
   GEMINI_MODEL: string;
   /** Comma-separated models to try when the primary is overloaded. */
