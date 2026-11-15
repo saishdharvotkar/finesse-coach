@@ -48,3 +48,4 @@ re-deciding things that were already settled.
 | [0010](decisions/0010-benchmark-with-ai-judge.md) | A benchmark with deterministic checks and an AI judge |
 | [0011](decisions/0011-workout-posts.md) | Workout posts: short in the group, in-depth in the DM |
 | [0012](decisions/0012-long-term-memory.md) | Long-term memory per person |
+| [0013](decisions/0013-sunday-review-and-crew-recap.md) | Sunday review for each person, crew recap for each group |

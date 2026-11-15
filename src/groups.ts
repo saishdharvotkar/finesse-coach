@@ -25,11 +25,18 @@ export const getGroup = (db: D1Database, chatId: number) =>
 export async function handleGroupMessage(env: Env, msg: TgMessage, isApprovedAdmin: boolean): Promise<void> {
   const text = (msg.text ?? "").trim();
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0]!.toLowerCase() : null;
-  if (command !== "/setup") return;
+  if (command !== "/setup" && command !== "/recap") return;
 
   const reply = (t: string) => sendMessage(env, msg.chat.id, t, msg.message_thread_id);
   if (!isApprovedAdmin || !msg.from) {
-    await reply("Only an approved Finesse admin can set up this group.");
+    await reply("Only an approved Finesse admin can do that.");
+    return;
+  }
+  if (command === "/recap") {
+    const group = await getGroup(env.DB, msg.chat.id);
+    if (!group) return void (await reply("Run /setup first."));
+    const { groupRecap } = await import("./weekly");
+    await sendMessage(env, msg.chat.id, await groupRecap(env, group), group.recap_thread_id ?? undefined);
     return;
   }
 

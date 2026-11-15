@@ -54,7 +54,10 @@ await tg("setMyCommands", {
 await tg("setMyCommands", { scope: { type: "all_group_chats" }, commands: [] });
 await tg("setMyCommands", {
   scope: { type: "all_chat_administrators" },
-  commands: [{ command: "setup", description: "Set up this crew group (approved admins)" }],
+  commands: [
+    { command: "setup", description: "Set up this crew group (approved admins)" },
+    { command: "recap", description: "Post this week's crew recap now (approved admins)" },
+  ],
 });
 await tg("deleteMyCommands", {}); // clear the old default-scope list
 console.log("Webhook set:", (await tg("getWebhookInfo", {})).url);

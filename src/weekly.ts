@@ -1,13 +1,17 @@
 import { weeklySummary } from "./coach";
 import * as db from "./db";
 import type { Env } from "./env";
-import { fetchRecent } from "./intervals";
+import type { Group } from "./groups";
+import { fetchActivities, fetchRecent } from "./intervals";
+import { sendMessage } from "./telegram";
 import { addDays, localNow, weekdayIndex } from "./time";
 
 /**
- * Weekly memory: every Sunday evening the code totals each person's week and the
- * model writes a short summary that later turns read ("Recent weeks"). This is
- * how the coach notices patterns across weeks without keeping all history.
+ * Sunday 20:00 local:
+ * - each person gets a weekly review in their DM: the code totals the week and the
+ *   coach writes it. It's also stored as memory ("Recent weeks") for later turns.
+ * - each crew group gets a short recap in its Weekly Recap topic, built by code from
+ *   workout data only (no food, weight or recovery).
  */
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -89,17 +93,86 @@ export async function summariseWeek(env: Env, user: db.User): Promise<string> {
   return summary;
 }
 
-/** Cron: Sunday 20:00–20:59 local, once per person per week. */
+const fmtDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** The crew recap: per member, days trained against the group's target, sessions and running km. Code only. */
+export async function groupRecap(env: Env, group: Group): Promise<string> {
+  const now = localNow(env.COACH_TZ);
+  const monday = addDays(now.date, -weekdayIndex(now.weekday));
+  const { results: members } = await env.DB.prepare(
+    "SELECT u.* FROM users u JOIN group_members m ON m.user_id = u.telegram_id WHERE m.chat_id = ? ORDER BY u.name",
+  )
+    .bind(group.chat_id)
+    .all<db.User>();
+
+  const rows = await Promise.all(
+    members.map(async (u) => {
+      if (!u.intervals_athlete_id || !u.intervals_api_key) return { name: u.name, linked: false, days: 0, sessions: 0, km: 0 };
+      const acts = await fetchActivities({ athleteId: u.intervals_athlete_id, apiKey: u.intervals_api_key }, monday, now.date).catch(
+        () => [],
+      );
+      return {
+        name: u.name,
+        linked: true,
+        days: new Set(acts.map((a) => a.start_date_local.slice(0, 10))).size,
+        sessions: acts.length,
+        km: acts.filter((a) => a.type.includes("Run")).reduce((s, a) => s + (a.distance ?? 0), 0) / 1000,
+      };
+    }),
+  );
+
+  const t = group.weekly_target;
+  const lines = [`📊 **Week of ${fmtDate(monday)} · ${group.title}**`];
+  for (const r of rows) {
+    if (!r.linked) {
+      lines.push(`⚪ ${r.name}: watch not linked`);
+      continue;
+    }
+    const km = r.km >= 0.1 ? ` · ${r.km.toFixed(1)} km running` : "";
+    lines.push(`${r.days >= t ? "✅" : "⏳"} ${r.name}: ${r.days}/${t} days · ${r.sessions} session${r.sessions === 1 ? "" : "s"}${km}`);
+  }
+  const linked = rows.filter((r) => r.linked);
+  const hit = linked.filter((r) => r.days >= t).length;
+  const crewKm = linked.reduce((s, r) => s + r.km, 0);
+  lines.push(
+    `Crew: ${linked.reduce((s, r) => s + r.sessions, 0)} sessions${crewKm >= 0.1 ? ` · ${crewKm.toFixed(1)} km` : ""} · ${hit} of ${linked.length} hit the target`,
+  );
+  if (linked.length > 1 && hit === linked.length) lines.push("🔥 Everyone hit the target this week.");
+  const top = [...linked].sort((a, b) => b.days - a.days || b.sessions - a.sessions)[0];
+  if (linked.length > 1 && top && top.days > 0) lines.push(`🏆 Most days: ${top.name} (${top.days})`);
+  return lines.join("\n");
+}
+
+/** Cron: Sunday 20:00–20:59 local. Each person's review once, each group's recap once. */
 export async function runWeeklySummaries(env: Env): Promise<void> {
   const now = localNow(env.COACH_TZ);
   if (now.weekday !== "Sunday" || now.hour !== 20) return;
   const monday = addDays(now.date, -weekdayIndex(now.weekday));
+
   const { results: users } = await env.DB.prepare("SELECT * FROM users").all<db.User>();
   for (const user of users) {
     const done = await env.DB.prepare("SELECT 1 FROM weekly_summaries WHERE user_id = ? AND week_start = ?")
       .bind(user.telegram_id, monday)
       .first();
     if (done) continue;
-    await summariseWeek(env, user).catch((err) => console.error("weekly summary failed", user.telegram_id, err));
+    try {
+      const review = await summariseWeek(env, user);
+      if (user.chat_id) await sendMessage(env, user.chat_id, `🗓️ **Your week**\n${review}`);
+    } catch (err) {
+      console.error("weekly review failed", user.telegram_id, err);
+    }
+  }
+
+  const { results: groups } = await env.DB.prepare("SELECT * FROM groups").all<Group>();
+  for (const g of groups) {
+    const key = `recap:${g.chat_id}:${monday}`;
+    if (await db.getState(env.DB, key)) continue;
+    try {
+      await sendMessage(env, g.chat_id, await groupRecap(env, g), g.recap_thread_id ?? undefined);
+      await db.setState(env.DB, key, new Date().toISOString());
+    } catch (err) {
+      console.error("group recap failed", g.chat_id, err);
+    }
   }
 }

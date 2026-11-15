@@ -16,11 +16,12 @@ Telegram ──webhook──▶ Cloudflare Worker (src/index.ts)
 Cron, every 15 min (scheduled() in src/index.ts):
   ├─ morning check-in: from 05:00, polls Intervals for last night's sleep, sends once
   ├─ workout posts: new activities → public group post + private breakdown
-  └─ weekly summaries: Sunday 20:00, one short memory summary per person
+  └─ Sunday 20:00: each person's weekly review (DM, also stored as memory)
+                  + each crew group's recap (Weekly Recap topic, code only)
 
 Intervals.icu ◀── Garmin (wellness + activities sync into Intervals, the bot reads Intervals)
 GitHub Actions: push to main → typecheck, tests, D1 migrations, deploy
-                Sundays → benchmark, results committed, score sent to the owner
+                Sundays 21:00 → benchmark, results committed as a log (not sent anywhere)
 ```
 
 Everything runs on free tiers: Cloudflare Workers + D1 + Workers AI, Gemini API
@@ -34,7 +35,7 @@ free tier, Groq free tier, Tavily free tier, Telegram Bot API.
 2. Duplicate updates are dropped (`processed_updates`). Only allowlisted Telegram
    ids are served (`ALLOWED_TELEGRAM_IDS`).
 3. Commands are handled directly (`/today`, `/food`, `/search`, `/memory`,
-   `/forget`, `/week`, `/reset`, `/backup`, `/help`; `/setup` in groups).
+   `/forget`, `/week`, `/reset`, `/backup`, `/help`; `/setup` and `/recap` in groups).
 4. Videos and voice notes are downloaded (≤ 20 MB) and transcribed by Groq
    Whisper.
 5. `runTurn` (src/coach.ts):
@@ -83,7 +84,7 @@ Groq's free tier allows about 8k tokens a minute, so prompts are kept to about
 | `messages` | Chat history (user/model), oldest → newest |
 | `meals`, `weigh_ins` | What the coach logged |
 | `memories` | Long-term facts per person (add / update / forget by the model, `/memory`, `/forget`) |
-| `weekly_summaries` | One short summary per person per week, written Sunday 20:00 |
+| `weekly_summaries` | Each person's Sunday review (sent to them, and read back as memory) |
 | `notes` | Legacy (migrated into `memories`, no longer written) |
 | `groups`, `group_members` | Crew groups (topic ids, weekly target) and who's in them |
 | `posted_activities` | Which Intervals activities were already announced |
@@ -102,7 +103,7 @@ Migrations are in `migrations/` and applied by CI on deploy.
 | `POST /telegram` | Telegram webhook | `X-Telegram-Bot-Api-Secret-Token` |
 | `POST /eval` | Benchmark: answer one scenario in dry-run mode | `X-Eval-Secret` |
 | `POST /judge` | Benchmark: one judge model call | `X-Eval-Secret` |
-| `POST /notify` | Benchmark: message the owner | `X-Eval-Secret` |
+| `POST /notify` | Message the owner (optional; the benchmark's `--notify`, off by default) | `X-Eval-Secret` |
 
 `X-Eval-Secret` is the same value as the Telegram webhook secret
 (`TELEGRAM_WEBHOOK_SECRET`).
@@ -122,7 +123,7 @@ Migrations are in `migrations/` and applied by CI on deploy.
 | `src/tools.ts` | Tavily search/extract, Whisper, link and search detection |
 | `src/workouts.ts` | Public workout posts, breakdown input, the polling job |
 | `src/memory.ts` | Long-term memories: read, apply model operations, `/memory`, `/forget` |
-| `src/weekly.ts` | Weekly stats (code) and the Sunday summary job |
+| `src/weekly.ts` | Weekly stats (code), the Sunday review and the crew recap |
 | `src/groups.ts` | Group `/setup` and topic creation |
 | `src/intervals.ts` | Intervals.icu client |
 | `scripts/` | `seed.mjs` (load personal docs), `set-webhook.mjs`, `eval.mjs`, `feedback.mjs` |

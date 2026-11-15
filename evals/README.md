@@ -46,5 +46,5 @@ npm run eval:feedback                          # your 👎 reactions, to turn in
    `src/routes.ts`, or code (e.g. something calculated in `summary.ts`).
 4. **Re-run** and keep the change only if the score goes up without new
    regressions.
-5. **Weekly:** a GitHub Action runs the benchmark every Sunday evening, commits
-   the results and messages you the score.
+5. **Weekly:** a GitHub Action runs the benchmark every Sunday evening and
+   commits the results as a log.

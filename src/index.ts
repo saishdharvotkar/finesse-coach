@@ -88,7 +88,7 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
   }
   if (command === "/week") {
     await sendTyping(env, msg.chat.id, msg.message_thread_id);
-    return reply(`**Your week so far** (this is what I'll remember):\n${await summariseWeek(env, user)}`);
+    return reply(`🗓️ **Your week so far**\n${await summariseWeek(env, user)}`);
   }
   if (command === "/reset") {
     await db.clearMessages(env.DB, user.telegram_id);

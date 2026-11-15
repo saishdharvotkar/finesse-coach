@@ -25,7 +25,8 @@ coach.
 | Workouts | New activity → short public post in the crew group + private in-depth breakdown in the DM |
 | Meal prep | Search the web, read recipe links and TikTok captions, transcribe saved videos, adapt recipes to the person's targets |
 | Logging | Weigh-ins and meals |
-| Memory | Lasting facts per person (preferences, goals, injuries, schedule) it adds, updates and forgets; a weekly summary it writes for itself every Sunday; `/memory` and `/forget` to see and control it |
+| Memory | Lasting facts per person (preferences, goals, injuries, schedule) it adds, updates and forgets; `/memory` and `/forget` to see and control it |
+| Weekly | Sunday 20:00: a curated weekly review in each person's DM (also kept as memory) and a short code-built recap in each crew group |
 
 ## How it should sound
 
@@ -56,7 +57,7 @@ chat.
 ## Telegram layout
 
 - **Crew group** with Topics: `# General` (banter), `🏃 Workouts` (bot posts),
-  `📊 Weekly Recap` (boards and recaps, coming).
+  `📊 Weekly Recap` (Sunday crew recap).
 - **Coach DM**: one plain chat (no topics; tried and dropped, see
   [decision 0009](decisions/0009-plain-dm-topics-only-in-groups.md)).
 - Users can put both in a Telegram folder called "Finesse".

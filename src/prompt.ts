@@ -157,9 +157,14 @@ Set meal, weight_kg and search_query to null and memory to [].
 `.trim();
 
 export const WEEKLY_SUMMARY_INSTRUCTION = `
-Write a short summary of their week for your own long-term memory. They won't see it; you'll read it in future
-weeks to spot patterns. 4–6 plain lines, facts only, using only the numbers below: training (sessions, running km,
-whether easy runs stayed easy), food (how many 🟢/🟡/🔴 meals, saturated-fat pattern), weight change, sleep and HRV
-averages, and anything that changed (illness, injury, new goals). Put the summary in "reply". Set meal, weight_kg
-and search_query to null and memory to [].
+Write their Sunday weekly review. They'll read it, and you'll also keep it as memory for future weeks.
+At most 8 short lines, in this order:
+1. One headline line: how the week went overall, honestly (a good week, a mixed week, a rough week).
+2. **Training:** sessions and running km, and whether easy runs stayed easy.
+3. **Food:** the 🟢/🟡/🔴 pattern and saturated-fat days, tied to their LDL goal.
+4. **Recovery:** average sleep and HRV, and short nights.
+5. **Weight:** the change, against their goal.
+6. **Focus for next week:** one or two concrete things, based on this week's weakest area.
+Use only the numbers below. Skip a line if there's no data for it rather than guessing. Match their tone rules.
+Set meal, weight_kg and search_query to null and memory to [].
 `.trim();

@@ -14,7 +14,7 @@ fixed fixtures, run against the deployed bot in dry-run mode, scored 50% on
 deterministic checks and 50% by an AI judge on six dimensions (fidelity, honesty,
 personalization, actionability, safety/scope, concision/tone). The judge is given
 the real data the bot had. `--repeat` averages runs. A weekly GitHub Action runs it
-and messages the score. Reactions on real replies are stored so 👎 replies become
+and commits the results as a log (see 0013). Reactions on real replies are stored so 👎 replies become
 cases.
 
 ## Consequences

@@ -158,8 +158,9 @@ tokens a minute on the free tier). A full run of 36 cases takes ~10 min; with
 ### Weekly in GitHub Actions
 
 `.github/workflows/benchmark.yml` runs every Sunday at 21:00 Sydney (also
-"Run workflow" by hand). It runs the benchmark with `--notify` (sends the score
-to the owner in Telegram), then commits the results.
+"Run workflow" by hand). It runs the benchmark and commits the results to
+`evals/results/` and `evals/history.csv` as a log. **It doesn't message anyone.**
+(`--notify` exists if you ever want the score sent to the owner.)
 
 To enable it, add one repository secret: **`EVAL_SECRET`**, with the same value
 as `TELEGRAM_WEBHOOK_SECRET`:

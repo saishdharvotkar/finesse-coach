@@ -18,8 +18,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run benchmark and message the owner
-        run: node scripts/eval.mjs --notify
+      # Results are kept as a log in the repo; nothing is sent anywhere.
+      - name: Run benchmark
+        run: node scripts/eval.mjs
         env:
           EVAL_SECRET: ${{ secrets.EVAL_SECRET }}
       - name: Commit results

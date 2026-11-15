@@ -21,7 +21,8 @@ Two layers, both keyed by Telegram id so nobody can see or change anyone else's:
 2. **Weekly summaries** (`weekly_summaries`): Sunday 20:00 local, the code totals
    the week (sessions, running km, cap breaks, sleep/HRV averages, 🟢🟡🔴 meals,
    saturated-fat days, weight change, memory changes) and the model writes a 4–6
-   line summary for itself. The last 4 are in text, brief and workout prompts.
+   line summary. (Since 0013 this is a curated review that is also sent to the
+   person.) The last 4 are in text, brief and workout prompts.
 
 People control it: `/memory` lists memories, `/forget <id>` or `/forget all`
 removes them, `/week` shows the week so far.
