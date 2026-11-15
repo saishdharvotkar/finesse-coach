@@ -144,12 +144,12 @@ export type TurnOptions = {
 export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts: TurnOptions = {}): Promise<string> {
   const deadline = opts.deadline ?? Date.now() + TURN_BUDGET_MS;
   const now = localNow(env.COACH_TZ);
-  const kind: Kind = input.image ? "photo" : "text";
 
   // 1. Tools before the model: read any links, and search if the message clearly asks for it.
   const urls = findUrls(input.text);
   const autoSearch = !input.image && urls.length === 0 && webEnabled(env) && wantsSearch(input.text);
   const query = opts.forceSearch ?? (autoSearch ? input.text.slice(0, 300) : null);
+  const kind: Kind = input.image ? "photo" : urls.length || query ? "web" : "text";
   const tools: Promise<string>[] = [
     ...urls.map((u) => readLink(env, u, now.date).catch((e: Error) => `[Couldn't open ${u}: ${e.message}]`)),
     ...(query ? [search(env, query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`)] : []),
@@ -173,8 +173,8 @@ export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts:
       ? [...past.slice(0, -1), { role: "user", parts: [...past.at(-1)!.parts, ...parts] }]
       : [...past, { role: "user", parts }];
 
-  const ask = (c: Content[]) =>
-    complete(env, { system, contents: c, responseSchema: RESPONSE_SCHEMA }, kind, {
+  const ask = (c: Content[], k: Kind = kind, sys = system) =>
+    complete(env, { system: sys, contents: c, responseSchema: RESPONSE_SCHEMA }, k, {
       userId: user.telegram_id,
       forceBackup: opts.forceBackup,
       budgetMs: deadline - Date.now(),
@@ -186,9 +186,19 @@ export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts:
   if (res.search_query && !query) {
     if (webEnabled(env) && deadline - Date.now() > 9_000) {
       await opts.notify?.(`🔎 Looking up: ${res.search_query}`);
-      const found = await search(env, res.search_query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`);
-      const last = contents.at(-1)!;
-      res = parse(await ask([...contents.slice(0, -1), { role: "user", parts: [...last.parts, { text: found }] }]));
+      // Second pass: slimmer "web" context so the search results fit every model's limits.
+      const [found, webSystem, webHistory] = await Promise.all([
+        search(env, res.search_query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`),
+        buildSystemPrompt(env, user, "web"),
+        db.recentMessages(env.DB, user.telegram_id, CONTEXT.web.history),
+      ]);
+      const webPast = toContents(webHistory);
+      const turn: Content = { role: "user", parts: [...parts, { text: found }] };
+      const webContents =
+        webPast.at(-1)?.role === "user"
+          ? [...webPast.slice(0, -1), { role: "user" as const, parts: [...webPast.at(-1)!.parts, ...turn.parts] }]
+          : [...webPast, turn];
+      res = parse(await ask(webContents, "web", webSystem));
     } else {
       res = { ...res, reply: `${res.reply}\n\n(I couldn't search just now. Try /search ${res.search_query})` };
     }

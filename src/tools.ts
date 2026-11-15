@@ -8,8 +8,8 @@ import type { Env } from "./env";
  */
 
 const MONTHLY_CREDIT_CAP = 900; // Tavily's free tier is ~1,000 credits a month.
-const PAGE_CHARS = 5_000;
-const RESULT_CHARS = 400;
+const PAGE_CHARS = 3_500;
+const RESULT_CHARS = 300;
 const EXCLUDE = ["pinterest.com", "pinterest.ca", "pinterest.com.au", "pinterest.co.uk"];
 
 export type SearchHit = { title: string; url: string; content: string };

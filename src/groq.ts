@@ -22,7 +22,8 @@ export async function generateGroq(env: Env, req: LlmRequest, model: string, tim
     body: JSON.stringify({
       model,
       messages: toChatMessages(req.system, req.contents),
-      max_tokens: 2000,
+      // Groq's free tier counts max_tokens against its 8k tokens-a-minute limit, so keep it modest.
+      max_tokens: 1400,
       temperature: 0.4,
       ...(req.responseSchema ? { response_format: { type: "json_object" } } : {}),
       ...reasoning,

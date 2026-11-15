@@ -26,7 +26,7 @@ function isValid(text: string, wantsJson: boolean): boolean {
 async function runStep(env: Env, step: Step, req: LlmRequest, timeoutMs: number): Promise<string> {
   switch (step.provider) {
     case "gemini":
-      return generateGemini(env, req, timeoutMs, Math.min(7_000, timeoutMs));
+      return generateGemini(env, req, timeoutMs, timeoutMs);
     case "groq":
       return generateGroq(env, req, step.model, timeoutMs);
     case "workers-ai":
@@ -67,7 +67,7 @@ export async function complete(
 
     const started = Date.now();
     try {
-      const text = await runStep(env, step, req, Math.min(STEP_TIMEOUT_MS, remaining));
+      const text = await runStep(env, step, req, Math.min(STEP_TIMEOUT_MS[kind], remaining));
       if (!isValid(text, Boolean(req.responseSchema))) throw new Error("invalid JSON answer");
       await logCall(env, opts.userId ?? null, kind, step, true, Date.now() - started);
       const isFirst = i === 0 && !opts.forceBackup;

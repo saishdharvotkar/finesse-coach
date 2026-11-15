@@ -3,14 +3,14 @@
  *
  * Rules (enforced in llm.ts):
  * 1. Try each step in order until one returns a valid answer.
- * 2. Each step gets at most STEP_TIMEOUT_MS; the whole chain gets TOTAL_BUDGET_MS.
+ * 2. Each step gets at most STEP_TIMEOUT_MS[kind]; the whole chain gets TOTAL_BUDGET_MS.
  * 3. A provider that says "rate limited" (429) is skipped for COOLDOWN_MS.
  * 4. An answer that isn't valid JSON with a non-empty "reply" counts as a failure.
  * 5. Replies from any step after the first are labelled "(backup: …)".
  * 6. Every attempt is logged to the llm_calls table (provider, model, ok, ms).
  */
 
-export type Kind = "photo" | "text" | "brief";
+export type Kind = "photo" | "text" | "web" | "brief";
 
 export type Step =
   | { provider: "gemini" } // races the GEMINI_MODEL + GEMINI_FALLBACK_MODELS list internally
@@ -25,10 +25,12 @@ const WORKERS_AI: Step = { provider: "workers-ai", label: "Workers AI" };
 export const ROUTES: Record<Kind, Step[]> = {
   photo: [GEMINI, GROQ_VISION, WORKERS_AI],
   text: [GEMINI, GROQ_TEXT, GROQ_VISION, WORKERS_AI],
+  web: [GEMINI, GROQ_TEXT, GROQ_VISION, WORKERS_AI], // messages with search results or a linked page
   brief: [GEMINI, GROQ_TEXT, WORKERS_AI],
 };
 
-export const STEP_TIMEOUT_MS = 8_000;
+/** Max time per step. Longer answers (meal plans, morning check-ins) get more. */
+export const STEP_TIMEOUT_MS: Record<Kind, number> = { photo: 10_000, text: 10_000, web: 12_000, brief: 12_000 };
 export const TOTAL_BUDGET_MS = 22_000;
 export const COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -36,5 +38,6 @@ export const COOLDOWN_MS = 10 * 60 * 1000;
 export const CONTEXT: Record<Kind, { wellnessDays: number; activityDays: number; history: number }> = {
   photo: { wellnessDays: 2, activityDays: 2, history: 6 },
   text: { wellnessDays: 7, activityDays: 10, history: 10 },
+  web: { wellnessDays: 1, activityDays: 0, history: 4 },
   brief: { wellnessDays: 7, activityDays: 7, history: 0 },
 };
