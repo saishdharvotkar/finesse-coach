@@ -1,0 +1,31 @@
+name: Weekly coach benchmark
+
+# Sunday 21:00 Sydney (10:00 UTC in daylight saving). Also runnable by hand.
+on:
+  schedule:
+    - cron: "0 10 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run benchmark and message the owner
+        run: node scripts/eval.mjs --notify
+        env:
+          EVAL_SECRET: ${{ secrets.EVAL_SECRET }}
+      - name: Commit results
+        run: |
+          git config user.name "finesse-coach-benchmark"
+          git config user.email "actions@users.noreply.github.com"
+          git add evals/results evals/history.csv
+          git commit -m "Weekly benchmark results" || echo "nothing to commit"
+          git push

@@ -40,7 +40,13 @@ export function readiness(wellness: Wellness[], today: string): Readiness {
   const row = wellness.find((w) => w.id === today);
 
   if (!row?.sleepSecs && !row?.hrv) {
-    return { verdict: "unknown: last night's data hasn't synced yet", lines: ["Last night: not synced yet."] };
+    return {
+      verdict: "unknown: last night's data hasn't synced yet",
+      lines: [
+        `Last night (${today}): NOT SYNCED. There is no sleep, HRV or resting HR for last night yet.`,
+        "Do not report any earlier night's numbers as last night. Tell them to open Garmin Connect to sync.",
+      ],
+    };
   }
 
   const sleepH = row.sleepSecs ? row.sleepSecs / 3600 : null;
@@ -107,7 +113,7 @@ export function garminSummary(
     ...trainingTotals(activities, opts.today, opts.weekdayIndex).map((l) => `- ${l}`),
     `- Latest VO2max: ${n(latestVo2)}.`,
     "",
-    "Daily wellness, newest first (date: RHR / HRV / sleep h / sleep score / steps):",
+    "Daily wellness, newest first (date: RHR / HRV / sleep h / sleep score / steps). Only today's row is last night; older rows are earlier nights:",
   ];
   for (const d of [...wellness].sort((a, b) => b.id.localeCompare(a.id)).slice(0, opts.wellnessDays)) {
     lines.push(

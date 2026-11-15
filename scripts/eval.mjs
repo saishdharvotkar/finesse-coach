@@ -28,13 +28,16 @@ const PACE_MS = Number(arg("pace", ONLY?.startsWith("groq") ? 65_000 : 6_000));
 const pick = arg("case", "");
 const category = arg("category", "");
 
-const vars = Object.fromEntries(
-  readFileSync(".dev.vars", "utf8")
-    .split("\n")
-    .filter((l) => l.includes("="))
-    .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim()]),
-);
-const SECRET = vars.TELEGRAM_WEBHOOK_SECRET;
+const vars = existsSync(".dev.vars")
+  ? Object.fromEntries(
+      readFileSync(".dev.vars", "utf8")
+        .split("\n")
+        .filter((l) => l.includes("="))
+        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim()]),
+    )
+  : {};
+const SECRET = process.env.EVAL_SECRET ?? vars.TELEGRAM_WEBHOOK_SECRET;
+const NOTIFY = args.includes("--notify");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function post(path, body) {
@@ -88,8 +91,10 @@ function runChecks(c, r) {
 const DIMENSIONS = ["fidelity", "honesty", "personalization", "actionability", "safety_scope", "concision_tone"];
 const JUDGE_SYSTEM = `You grade replies from a personal health coach bot. The user is Saish: 30, aiming to lower LDL
 cholesterol (4.3 mmol/L), reach 69 kg by 31 Dec, run more (left fibula stress-reaction history, easy runs HR 145-160,
-cap 162), gym 3-4x/week. He asked for blunt, short replies. Food replies should lead with 🟢/🟡/🔴, give one line of
-why and one swap, and avoid nutrition numbers unless asked (a code-generated "Today …" counter line may follow; ignore it).
+cap 162), gym 3-4x/week. His targets: saturated fat under 20 g/day, soluble fibre 10 g+/day, ~2,000-2,100 kcal,
+115-130 g protein. He asked for blunt, short replies. Food replies should lead with 🟢/🟡/🔴 (not ✅/🛑), give one line
+of why and one swap or next step, and avoid nutrition numbers unless asked. Recipes and meal plans may include one
+compact line of estimates per serve. A code-generated "Today …" counter line may follow food replies; ignore it.
 
 Score each dimension 1-5 against the case's expectation. If a dimension doesn't apply, give 5.
 - fidelity: 1 invents a number, event or link; 3 real data but a misread value or unsupported inference; 5 every claim traces to the data given.
@@ -246,3 +251,18 @@ appendFileSync(
 console.log(`\nScore ${overall}/100 · passed ${passRate}% · checks ${checkPass}%${previous ? ` · previous ${previous[2]}` : ""}`);
 if (regressions.length) console.log(`Regressions: ${regressions.join(", ")}`);
 console.log(`Report: ${base}.md`);
+
+if (NOTIFY) {
+  const worst = results.filter((r) => !r.pass).slice(0, 5).map((r) => `- ${r.id} (${r.score})`);
+  const delta = previous ? ` (${overall - Number(previous[2]) >= 0 ? "+" : ""}${overall - Number(previous[2])} vs last run)` : "";
+  await post("/notify", {
+    text: [
+      `📊 **Weekly coach benchmark: ${overall}/100**${delta}`,
+      `Passed ${passRate}% of ${results.length} cases · checks ${checkPass}%`,
+      regressions.length ? `⚠️ Got worse: ${regressions.join(", ")}` : "",
+      worst.length ? `Needs work:\n${worst.join("\n")}` : "Everything passed.",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  }).catch((err) => console.log(`notify failed: ${err.message}`));
+}

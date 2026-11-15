@@ -267,6 +267,8 @@ export async function runTurn(env: Env, user: db.User, input: TurnInput, opts: T
   const ateIt = /\b(i (had|ate|made|cooked)|just (had|ate)|eating|for (breakfast|lunch|dinner))\b/i.test(said);
   if (res.meal?.description && kind === "web" && !ateIt) res = { ...res, meal: null };
   if (res.weight_kg != null && !(res.weight_kg > 30 && res.weight_kg < 250)) res = { ...res, weight_kg: null };
+  // Food replies use the traffic lights; models sometimes reach for the training emoji instead.
+  if (res.meal) res = { ...res, reply: res.reply.replace(/^\s*(🛑|✅|⚠️)/u, (e) => ({ "🛑": "🔴", "✅": "🟢", "⚠️": "🟡" })[e.trim()] ?? e) };
 
   if (live) {
     // Question before answer: these two must be written in order, or history reads back scrambled.

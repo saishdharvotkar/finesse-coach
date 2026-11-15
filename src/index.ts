@@ -249,10 +249,16 @@ export default {
   async fetch(req, env, ctx): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/health") return new Response("ok");
-    if ((url.pathname === "/eval" || url.pathname === "/judge") && req.method === "POST") {
+    if (["/eval", "/judge", "/notify"].includes(url.pathname) && req.method === "POST") {
       if (req.headers.get("X-Eval-Secret") !== env.TELEGRAM_WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
       try {
-        const body = (await req.json()) as EvalRequest & JudgeRequest;
+        const body = (await req.json()) as EvalRequest & JudgeRequest & { text?: string };
+        if (url.pathname === "/notify") {
+          const owner = await db.getUser(env.DB, Number((env.ALLOWED_TELEGRAM_IDS ?? "").split(",")[0]));
+          if (!owner?.chat_id) throw new Error("owner has no chat yet");
+          await sendMessage(env, owner.chat_id, body.text ?? "");
+          return Response.json({ ok: true });
+        }
         return Response.json(url.pathname === "/eval" ? await runEval(env, body) : await runJudge(env, body));
       } catch (err) {
         return Response.json({ error: (err as Error).message }, { status: 500 });
