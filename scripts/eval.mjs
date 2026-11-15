@@ -142,7 +142,7 @@ async function judge(c, r) {
 const cases = CASES.filter(
   (c) => (!pick || pick.split(",").includes(c.id)) && (!category || category.split(",").includes(c.category)),
 );
-const label = ONLY ?? "route";
+const label = (ONLY ?? "route") + (pick || category ? "+subset" : "");
 const sha = execSync("git rev-parse --short HEAD").toString().trim();
 const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
 console.log(`Benchmark: ${cases.length} cases · coach=${label} · judge=${JUDGE} · ${BASE} · ${sha}\n`);
