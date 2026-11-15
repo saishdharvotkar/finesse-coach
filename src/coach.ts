@@ -140,10 +140,10 @@ export async function coachTurn(
     }),
   );
 
-  const writes: Promise<unknown>[] = [
-    db.addMessage(env.DB, user.telegram_id, "user", input.image ? `[photo] ${input.text}`.trim() : input.text),
-    db.addMessage(env.DB, user.telegram_id, "model", res.reply.replace(BACKUP_FOOTER, "")),
-  ];
+  // Question before answer: these two must be written in order, or history reads back scrambled.
+  await db.addMessage(env.DB, user.telegram_id, "user", input.image ? `[photo] ${input.text}`.trim() : input.text);
+  await db.addMessage(env.DB, user.telegram_id, "model", res.reply.replace(BACKUP_FOOTER, ""));
+  const writes: Promise<unknown>[] = [];
   if (res.meal?.description) writes.push(db.addMeal(env.DB, user.telegram_id, now.date, res.meal));
   if (res.weight_kg && res.weight_kg > 30 && res.weight_kg < 250) {
     writes.push(db.upsertWeight(env.DB, user.telegram_id, now.date, res.weight_kg));
