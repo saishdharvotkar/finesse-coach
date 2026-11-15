@@ -212,6 +212,9 @@ export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts:
   await db.addMessage(env.DB, user.telegram_id, "user", stored);
   await db.addMessage(env.DB, user.telegram_id, "model", res.reply.replace(BACKUP_FOOTER, ""));
   const writes: Promise<unknown>[] = [];
+  // Recipes from links and searches are usually ideas, not meals: only log those if they say they ate it.
+  const ateIt = /\b(i (had|ate|made|cooked)|just (had|ate)|eating|for (breakfast|lunch|dinner))\b/i.test(said);
+  if (res.meal?.description && kind === "web" && !ateIt) res = { ...res, meal: null };
   if (res.meal?.description) writes.push(db.addMeal(env.DB, user.telegram_id, now.date, res.meal));
   if (res.weight_kg && res.weight_kg > 30 && res.weight_kg < 250) {
     writes.push(db.upsertWeight(env.DB, user.telegram_id, now.date, res.weight_kg));
