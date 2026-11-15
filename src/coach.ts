@@ -7,14 +7,16 @@ import { BASE_PROMPT, MORNING_BRIEF_INSTRUCTION, RESPONSE_SCHEMA, WORKOUT_BREAKD
 import { CONTEXT, type Kind } from "./routes";
 import { garminSummary } from "./summary";
 import { addDays, localNow, weekdayIndex } from "./time";
+import { WEEKLY_SUMMARY_INSTRUCTION } from "./prompt";
 import { findUrls, readLink, search, wantsSearch, webEnabled } from "./tools";
 import { dailyCounter, getTargets } from "./food";
+import { activeMemories, applyMemoryOps, formatMemories, type Memory, type MemoryOp, recentSummaries } from "./memory";
 
 type CoachResponse = {
   reply: string;
   meal: db.Meal | null;
   weight_kg: number | null;
-  note: string | null;
+  memory: MemoryOp[];
   search_query: string | null;
 };
 
@@ -34,6 +36,8 @@ export type Fixture = {
   history?: db.ChatMessage[];
   /** Stands in for search results or a linked page. */
   web?: string;
+  memories?: Memory[];
+  summaries?: { week_start: string; content: string }[];
 };
 
 function nowFor(env: Env, fixture?: Fixture) {
@@ -56,11 +60,13 @@ async function buildSystemPrompt(env: Env, user: db.User, kind: Kind, fixture?: 
       wellnessDays: ctx.wellnessDays,
       activityDays: ctx.activityDays,
     });
-  const [docs, meals, weights, notes, garmin] = await Promise.all([
+  const wantsWeeks = kind === "text" || kind === "brief" || kind === "workout";
+  const [docs, meals, weights, memories, weeks, garmin] = await Promise.all([
     db.getDocuments(env.DB, user.telegram_id),
     fixture ? fixture.meals ?? [] : db.mealsOn(env.DB, user.telegram_id, now.date),
     fixture ? fixture.weights ?? [] : db.recentWeights(env.DB, user.telegram_id, 7),
-    fixture ? fixture.notes ?? [] : db.recentNotes(env.DB, user.telegram_id, addDays(now.date, -30)),
+    fixture ? fixture.memories ?? [] : activeMemories(env.DB, user.telegram_id),
+    !wantsWeeks ? [] : fixture ? fixture.summaries ?? [] : recentSummaries(env.DB, user.telegram_id),
     fixture
       ? Promise.resolve(summarise(fixture.wellness ?? [], fixture.activities ?? []))
       : user.intervals_athlete_id && user.intervals_api_key
@@ -98,10 +104,10 @@ async function buildSystemPrompt(env: Env, user: db.User, kind: Kind, fixture?: 
       "Recent weigh-ins (kg)",
       weights.length ? weights.map((w) => `- ${w.local_date}: ${w.kg}`).join("\n") : "- none",
     ),
-    section(
-      "Notes from recent chats",
-      notes.length ? notes.map((x) => `- ${x.local_date}: ${x.note}`).join("\n") : "- none",
-    ),
+    section("What you remember about them (long-term memory)", formatMemories(memories)),
+    weeks.length
+      ? section("Recent weeks (your own summaries, newest first)", weeks.map((w) => `Week of ${w.week_start}: ${w.content}`).join("\n"))
+      : "",
   ].join("");
 }
 
@@ -131,18 +137,24 @@ function parseJson(raw: string): CoachResponse {
   try {
     const r = JSON.parse(raw) as Partial<CoachResponse>;
     if (typeof r.reply === "string" && r.reply.trim()) {
+      const legacyNote = (r as { note?: unknown }).note;
+      const memory = Array.isArray(r.memory)
+        ? r.memory.filter((m): m is MemoryOp => Boolean(m) && typeof m === "object" && "action" in m)
+        : typeof legacyNote === "string" && legacyNote.trim()
+          ? [{ action: "add" as const, kind: "other", content: legacyNote }]
+          : [];
       return {
         reply: r.reply,
         meal: r.meal ?? null,
         weight_kg: r.weight_kg ?? null,
-        note: r.note ?? null,
+        memory,
         search_query: typeof r.search_query === "string" && r.search_query.trim() ? r.search_query.trim() : null,
       };
     }
   } catch {
     // Fall through: treat the raw text as the reply.
   }
-  return { reply: raw, meal: null, weight_kg: null, note: null, search_query: null };
+  return { reply: raw, meal: null, weight_kg: null, memory: [], search_query: null };
 }
 
 const TURN_BUDGET_MS = 25_000; // Workers allow ~30 s of work after answering Telegram.
@@ -292,7 +304,7 @@ export async function runTurn(env: Env, user: db.User, input: TurnInput, opts: T
     const writes: Promise<unknown>[] = [];
     if (res.meal?.description) writes.push(db.addMeal(env.DB, user.telegram_id, now.date, res.meal));
     if (res.weight_kg) writes.push(db.upsertWeight(env.DB, user.telegram_id, now.date, res.weight_kg));
-    if (res.note?.trim()) writes.push(db.addNote(env.DB, user.telegram_id, now.date, res.note.trim()));
+    if (res.memory.length) writes.push(applyMemoryOps(env.DB, user.telegram_id, res.memory));
     await Promise.all(writes);
   }
 
@@ -358,4 +370,20 @@ export async function workoutBreakdown(
     await db.addMessage(env.DB, user.telegram_id, "model", reply.replace(BACKUP_FOOTER, ""));
   }
   return reply;
+}
+
+/** Sunday-evening summary of the week, stored as long-term memory (not sent). */
+export async function weeklySummary(env: Env, user: db.User, stats: string): Promise<string> {
+  const system = await buildSystemPrompt(env, user, "brief");
+  const result = await complete(
+    env,
+    {
+      system,
+      contents: [{ role: "user", parts: [{ text: `${WEEKLY_SUMMARY_INSTRUCTION}\n\n${stats}` }] }],
+      responseSchema: RESPONSE_SCHEMA,
+    },
+    "brief",
+    { userId: user.telegram_id },
+  );
+  return parse(result).reply.replace(BACKUP_FOOTER, "");
 }

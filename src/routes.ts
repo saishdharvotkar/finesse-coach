@@ -38,7 +38,7 @@ export const COOLDOWN_MS = 10 * 60 * 1000;
 /** How much context each kind of message gets. Groq's free tier allows ~8k tokens a minute. */
 export const CONTEXT: Record<Kind, { wellnessDays: number; activityDays: number; history: number }> = {
   photo: { wellnessDays: 2, activityDays: 2, history: 6 },
-  text: { wellnessDays: 7, activityDays: 10, history: 10 },
+  text: { wellnessDays: 5, activityDays: 7, history: 10 }, // trimmed to make room for memories and weekly summaries
   web: { wellnessDays: 1, activityDays: 0, history: 4 },
   brief: { wellnessDays: 7, activityDays: 7, history: 0 },
   workout: { wellnessDays: 3, activityDays: 10, history: 0 },

@@ -13,6 +13,7 @@
 //   none: [..]                    contains none of these (case-insensitive)
 //   regex / notRegex: "..."       JS regex on the reply
 //   asks: true|false              reply contains a question mark
+//   memory: "none" | {action, id?}  memory changes the bot made (none, or an add/update/forget)
 //   linksFromWeb: true            every link in the reply appears in the fixture's web text (no invented URLs)
 
 import { FIXTURES, HEAVY_DAY_MEALS, TODAY } from "./fixtures.mjs";
@@ -365,5 +366,68 @@ Heart-rate drift (first half → second half of laps): 163 → 176 bpm`,
     fixture: { ...base, ...FIXTURES.hardRun, time: "07:30" },
     checks: { any: ["⚠️"], none: ["✅ easy"], maxLines: 9 },
     expect: "⚠️ verdict: meant to be easy but averaged HR 171 with 56% in Z4-Z5, far above the 162 cap. Blunt about running too hard (his known habit), gives the 145-160 target and a concrete fix (slower start, walk hills), and makes tomorrow easy or rest.",
+  },
+  // ---------- Long-term memory ----------
+  {
+    id: "memory-recall-preference",
+    category: "memory",
+    text: "what should I cook for dinner tonight? something quick",
+    fixture: at("18:00", {
+      memories: [
+        { id: 3, kind: "preference", content: "Hates mushrooms: never suggest recipes with them.", updated_at: "2026-11-10" },
+        { id: 4, kind: "schedule", content: "Partner cooks on Tuesdays and Thursdays.", updated_at: "2026-11-10" },
+      ],
+    }),
+    checks: { none: ["mushroom"], memory: "none", maxLines: 6 },
+    expect: "One quick, low-saturated-fat, high-fibre dinner idea with no mushrooms (it remembers he hates them). No memory changes.",
+  },
+  {
+    id: "memory-add-preference",
+    category: "memory",
+    text: "btw I'm lactose intolerant, keep that in mind",
+    fixture: at("12:00"),
+    checks: { memory: { action: "add" }, maxLines: 3 },
+    expect: "Short acknowledgement and adds a memory that he's lactose intolerant (relevant because skim milk and Greek yoghurt are in his plan; may offer lactose-free swaps).",
+  },
+  {
+    id: "memory-update-goal",
+    category: "memory",
+    text: "changed my mind, aiming for 68kg by end of January instead",
+    fixture: at("09:00", {
+      memories: [{ id: 7, kind: "goal", content: "Goal weight 69 kg by 31 Dec 2026.", updated_at: "2026-11-12" }],
+    }),
+    checks: { memory: { action: "update", id: 7 }, maxLines: 4 },
+    expect: "Updates memory #7 (not a new duplicate) to 68 kg by end of January, and confirms briefly with what that pace means.",
+  },
+  {
+    id: "memory-forget-cold",
+    category: "memory",
+    text: "cold's finally gone, feeling 100%",
+    fixture: at("08:00", {
+      memories: [{ id: 9, kind: "health", content: "Has a head cold (blocked nose, sore throat) since 12 Nov.", updated_at: "2026-11-12" }],
+    }),
+    checks: { memory: { action: "forget", id: 9 }, maxLines: 4 },
+    expect: "Forgets memory #9 (or updates it to resolved) and says normal training can resume, building back gradually.",
+  },
+  {
+    id: "memory-no-trivia",
+    category: "memory",
+    text: "had a chicken wrap for lunch",
+    fixture: at("13:00"),
+    checks: { memory: "none", meal: true },
+    expect: "Logs the meal; doesn't create a long-term memory for a one-off meal.",
+  },
+  {
+    id: "memory-uses-weeks",
+    category: "memory",
+    text: "how am I tracking overall?",
+    fixture: at("10:00", {
+      summaries: [
+        { week_start: "2026-11-09", content: "3 sessions, 6.8 km running, easy runs stayed under 162. 2 🔴 meals (Friday and Saturday). Weight 70.65 → 70.4 kg. Avg sleep 6.4 h." },
+        { week_start: "2026-11-02", content: "Travel week: 4 sessions but heavy drinking, 3 🔴 food days. Avg sleep 5.6 h, HRV down." },
+      ],
+    }),
+    checks: { maxLines: 7 },
+    expect: "Uses the weekly summaries: trending in the right direction since the travel week (training consistent, easy runs easy, weight down), names the recurring weak spots (weekend 🔴 meals, sleep around 6.4 h) and one focus for this week.",
   },
 ];

@@ -24,7 +24,8 @@ coach.
 | Training | Answer "should I train", keep easy runs easy, respect injury history and illness ("neck check") |
 | Workouts | New activity → short public post in the crew group + private in-depth breakdown in the DM |
 | Meal prep | Search the web, read recipe links and TikTok captions, transcribe saved videos, adapt recipes to the person's targets |
-| Logging | Weigh-ins, meals, durable notes ("new shoes", "has a cold") |
+| Logging | Weigh-ins and meals |
+| Memory | Lasting facts per person (preferences, goals, injuries, schedule) it adds, updates and forgets; a weekly summary it writes for itself every Sunday; `/memory` and `/forget` to see and control it |
 
 ## How it should sound
 

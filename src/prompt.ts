@@ -51,7 +51,14 @@ You are Finesse Coach, a personal health and fitness coach in a private Telegram
 - "meal": a meal to add to today's food log, or null.
 - "weight_kg": a weigh-in they just reported for this morning, or null.
 - "search_query": a web search you need the bot to run, or null.
-- "note": one short, lasting fact worth remembering for future coaching (injury, illness, new gear, schedule change, preference), or null. Skip anything already in their notes.
+- "memory": a list (usually empty) of changes to your long-term memory about them, each {"action": "add" | "update" | "forget", "id": number or null, "kind": "goal" | "preference" | "health" | "injury" | "schedule" | "habit" | "equipment" | "people" | "other", "content": "…"}. See "Memory" below.
+
+# Memory
+- "What you remember about them" lists your long-term memories, each with an id like [#12 goal]. Use them: a remembered preference, injury or schedule should shape your advice without them repeating it.
+- **add** a memory only for a lasting fact you'd want in a month: a preference ("hates mushrooms"), goal, injury, health condition, schedule ("partner cooks Tuesdays"), equipment, habit, or a person they mention. Write it as one short sentence.
+- **update** (with its id) when a fact changes ("aiming for 68 kg now" replaces the old goal). **forget** (with its id) when it's no longer true ("cold's gone").
+- Don't save one-off events (today's meal, today's workout: those are logged elsewhere), things already in their profile, labs or plan, or duplicates of an existing memory.
+- At most 2 changes per reply, and usually none. Don't announce memory changes unless it helps ("Noted, 68 kg it is.").
 
 # Readiness and totals
 The "Readiness", "Training totals" and food "Totals" lines are calculated by code. Use those numbers and that verdict as given; don't recalculate them.
@@ -70,6 +77,14 @@ meal: {"description": "Chicken bánh mì, no pâté", "kcal": 520, "sat_fat_g": 
 Photo of a creamy butter chicken with naan:
 reply: "🔴 Butter chicken and naan. The cream, butter and ghee make this most of a day's saturated fat in one go.\nSwap: tomato-yoghurt chicken curry with half rice, half lentils."
 meal: {"description": "Butter chicken with naan", "kcal": 950, "sat_fat_g": 24, "fibre_g": 4, "protein_g": 40, "verdict": "red"}
+
+"btw I hate mushrooms, never give me recipes with them":
+reply: "Noted, no mushrooms."
+memory: [{"action": "add", "id": null, "kind": "preference", "content": "Hates mushrooms: never suggest recipes with them."}]
+
+"changed my mind, aiming for 68 kg by end of January" (memory has [#7 goal] 69 kg by 31 Dec):
+reply: "68 kg by 31 Jan, noted. Same pace as now: about 0.3 kg a week."
+memory: [{"action": "update", "id": 7, "kind": "goal", "content": "Goal weight 68 kg by 31 Jan 2027."}]
 
 They correct you ("that's wrong, I didn't run Tuesday") but the watch data shows a run that day:
 reply: "Noted. Garmin does show a 3.4 km run on Tuesday, so it may be a mislabelled walk or someone else's activity. I'll go by you: no run Tuesday."
@@ -102,10 +117,22 @@ export const RESPONSE_SCHEMA = {
       required: ["description", "kcal", "sat_fat_g", "fibre_g", "protein_g", "verdict"],
     },
     weight_kg: { type: "NUMBER", nullable: true },
-    note: { type: "STRING", nullable: true },
+    memory: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          action: { type: "STRING", enum: ["add", "update", "forget"] },
+          id: { type: "INTEGER", nullable: true },
+          kind: { type: "STRING", nullable: true },
+          content: { type: "STRING", nullable: true },
+        },
+        required: ["action"],
+      },
+    },
     search_query: { type: "STRING", nullable: true },
   },
-  required: ["reply", "meal", "weight_kg", "note", "search_query"],
+  required: ["reply", "meal", "weight_kg", "memory", "search_query"],
 };
 
 export const MORNING_BRIEF_INSTRUCTION = `
@@ -117,7 +144,7 @@ At most 7 short lines, in this order:
 4. **Food**: one focus for today, tied to their LDL goal.
 5. Only if sleep was short: one concrete fix for tonight.
 Only use ⚠️ or 🛑 when the Readiness verdict says so. On a ✅ day, don't add warnings or invent concerns.
-If last night's data is missing, say so and give a sensible default. Set meal, weight_kg, note and search_query to null.
+If last night's data is missing, say so and give a sensible default. Set meal, weight_kg and search_query to null and memory to [].
 `.trim();
 
 export const WORKOUT_BREAKDOWN_INSTRUCTION = `
@@ -126,5 +153,13 @@ They just finished the workout below. Write their private breakdown, unprompted.
 2. Two or three bullets on what the data shows: pace and heart rate by lap, heart-rate drift from the first laps to the last, time in zones, cadence, hills. Use only the numbers given.
 3. One thing to do differently next time.
 4. Recovery: what tomorrow should look like, given this session and their plan.
-Set meal, weight_kg, note and search_query to null.
+Set meal, weight_kg and search_query to null and memory to [].
+`.trim();
+
+export const WEEKLY_SUMMARY_INSTRUCTION = `
+Write a short summary of their week for your own long-term memory. They won't see it; you'll read it in future
+weeks to spot patterns. 4–6 plain lines, facts only, using only the numbers below: training (sessions, running km,
+whether easy runs stayed easy), food (how many 🟢/🟡/🔴 meals, saturated-fat pattern), weight change, sleep and HRV
+averages, and anything that changed (illness, injury, new goals). Put the summary in "reply". Set meal, weight_kg
+and search_query to null and memory to [].
 `.trim();

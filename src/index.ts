@@ -5,6 +5,8 @@ import type { Env } from "./env";
 import { foodDetails, getTargets } from "./food";
 import { handleGroupMessage } from "./groups";
 import { runWorkoutPosts } from "./workouts";
+import { forget, listMemories } from "./memory";
+import { summariseWeek, runWeeklySummaries } from "./weekly";
 import { fetchWellness } from "./intervals";
 import { transcribe } from "./tools";
 import {
@@ -31,7 +33,9 @@ const HELP = [
   "- send a **saved video** (e.g. a TikTok you saved) or a **voice note** and I'll listen to it",
   "**/food**: today's food log with the numbers (or just reply \"details\")",
   "**/search** <what>: search the web, e.g. /search high-fibre lentil meal prep",
-  "**/reset**: clear our chat history (your logs stay)",
+  "**/memory**: what I remember about you · **/forget** 12 or **/forget all**",
+  "**/week**: your week so far",
+  "**/reset**: clear our chat history (your logs and memories stay)",
   "**/backup** <message>: ask the free backup model instead, to compare",
 ].join("\n");
 
@@ -77,6 +81,14 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
       getTargets(env.DB, user.telegram_id),
     ]);
     return reply(foodDetails(meals, targets));
+  }
+  if (command === "/memory") return reply(await listMemories(env.DB, user.telegram_id));
+  if (command === "/forget") {
+    return reply(await forget(env.DB, user.telegram_id, text.replace(/^\/forget(@\S+)?\s*/i, "").trim().toLowerCase()));
+  }
+  if (command === "/week") {
+    await sendTyping(env, msg.chat.id, msg.message_thread_id);
+    return reply(`**Your week so far** (this is what I'll remember):\n${await summariseWeek(env, user)}`);
   }
   if (command === "/reset") {
     await db.clearMessages(env.DB, user.telegram_id);
@@ -292,6 +304,6 @@ export default {
   },
 
   async scheduled(_event, env, ctx): Promise<void> {
-    ctx.waitUntil(Promise.allSettled([runMorningBriefs(env), runWorkoutPosts(env)]));
+    ctx.waitUntil(Promise.allSettled([runMorningBriefs(env), runWorkoutPosts(env), runWeeklySummaries(env)]));
   },
 } satisfies ExportedHandler<Env>;

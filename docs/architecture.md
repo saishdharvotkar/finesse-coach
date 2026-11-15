@@ -15,7 +15,8 @@ Telegram ──webhook──▶ Cloudflare Worker (src/index.ts)
 
 Cron, every 15 min (scheduled() in src/index.ts):
   ├─ morning check-in: from 05:00, polls Intervals for last night's sleep, sends once
-  └─ workout posts: new activities → public group post + private breakdown
+  ├─ workout posts: new activities → public group post + private breakdown
+  └─ weekly summaries: Sunday 20:00, one short memory summary per person
 
 Intervals.icu ◀── Garmin (wellness + activities sync into Intervals, the bot reads Intervals)
 GitHub Actions: push to main → typecheck, tests, D1 migrations, deploy
@@ -32,8 +33,8 @@ free tier, Groq free tier, Tavily free tier, Telegram Bot API.
    allowed).
 2. Duplicate updates are dropped (`processed_updates`). Only allowlisted Telegram
    ids are served (`ALLOWED_TELEGRAM_IDS`).
-3. Commands are handled directly (`/today`, `/food`, `/search`, `/reset`,
-   `/backup`, `/help`; `/setup` in groups).
+3. Commands are handled directly (`/today`, `/food`, `/search`, `/memory`,
+   `/forget`, `/week`, `/reset`, `/backup`, `/help`; `/setup` in groups).
 4. Videos and voice notes are downloaded (≤ 20 MB) and transcribed by Groq
    Whisper.
 5. `runTurn` (src/coach.ts):
@@ -43,12 +44,14 @@ free tier, Groq free tier, Tavily free tier, Telegram Bot API.
      context; see `CONTEXT` in routes.ts),
    - builds the system prompt: general rules (src/prompt.ts) + personal coach
      rules + profile + labs + plan + **code-calculated** readiness and training
-     totals + today's food + weigh-ins + notes,
+     totals + today's food + weigh-ins + long-term memories (with ids) + the last
+     4 weekly summaries,
    - runs the model route for that kind,
    - if the model asks for a search (`search_query`), runs it once and asks again,
    - applies code guards (no logging recipe ideas or "should I…?" questions,
      traffic-light emoji fix, numbers added when asked),
-   - saves question then answer to history, logs meal / weight / note,
+   - saves question then answer to history, logs meal / weight, applies memory
+     operations (scoped to the user),
    - adds the daily counter line under logged meals.
 6. The reply is converted to Telegram HTML, split if long, sent, and recorded in
    `bot_messages` so reactions (👍/👎) can be traced to it.
@@ -78,7 +81,10 @@ Groq's free tier allows about 8k tokens a minute, so prompts are kept to about
 | `users` | Telegram id, name, chat id, Intervals athlete id + API key, morning-brief flag |
 | `documents` | Per-user text the coach reads every turn: `profile`, `labs`, `plan`, `coach_rules` |
 | `messages` | Chat history (user/model), oldest → newest |
-| `meals`, `weigh_ins`, `notes` | What the coach logged |
+| `meals`, `weigh_ins` | What the coach logged |
+| `memories` | Long-term facts per person (add / update / forget by the model, `/memory`, `/forget`) |
+| `weekly_summaries` | One short summary per person per week, written Sunday 20:00 |
+| `notes` | Legacy (migrated into `memories`, no longer written) |
 | `groups`, `group_members` | Crew groups (topic ids, weekly target) and who's in them |
 | `posted_activities` | Which Intervals activities were already announced |
 | `bot_messages`, `feedback` | Sent replies and reactions on them |
@@ -115,6 +121,8 @@ Migrations are in `migrations/` and applied by CI on deploy.
 | `src/food.ts` | Targets, daily counter, `/food` details |
 | `src/tools.ts` | Tavily search/extract, Whisper, link and search detection |
 | `src/workouts.ts` | Public workout posts, breakdown input, the polling job |
+| `src/memory.ts` | Long-term memories: read, apply model operations, `/memory`, `/forget` |
+| `src/weekly.ts` | Weekly stats (code) and the Sunday summary job |
 | `src/groups.ts` | Group `/setup` and topic creation |
 | `src/intervals.ts` | Intervals.icu client |
 | `scripts/` | `seed.mjs` (load personal docs), `set-webhook.mjs`, `eval.mjs`, `feedback.mjs` |

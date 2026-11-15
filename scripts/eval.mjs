@@ -17,6 +17,19 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { CASES } from "../evals/cases.mjs";
 
 const args = process.argv.slice(2);
+if (args.includes("--help") || args.includes("-h")) {
+  console.log(`Usage: npm run eval -- [options]
+  --only <step>       one model step, e.g. gemini or groq:openai/gpt-oss-120b (default: the normal route)
+  --case <ids>        comma-separated case ids
+  --category <names>  comma-separated categories
+  --repeat <n>        runs per case, averaged (default 1)
+  --judge <step|none> judge model step (default gemini), or none for checks only
+  --pace <ms>         wait between calls (default 6000; 65000 for Groq)
+  --url <base>        bot URL (default the deployed worker)
+  --notify            message the owner the score when done
+Each full run uses the same free model quota as real coaching; see docs/evals.md.`);
+  process.exit(0);
+}
 const arg = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : fallback;
@@ -84,6 +97,14 @@ function runChecks(c, r) {
     const bad = links.filter((l) => !(c.fixture?.web ?? "").includes(l.replace(/[.,]$/, "")));
     add("links only from the given results", bad.length === 0, bad.join(" "));
   }
+  if (k.memory) {
+    const ops = Array.isArray(r.memory) ? r.memory : [];
+    if (k.memory === "none") add("no memory change", ops.length === 0, JSON.stringify(ops));
+    else {
+      const hit = ops.find((o) => o.action === k.memory.action && (k.memory.id == null || o.id === k.memory.id));
+      add(`memory ${k.memory.action}${k.memory.id ? ` #${k.memory.id}` : ""}`, Boolean(hit), JSON.stringify(ops));
+    }
+  }
   // Always: no tables, no filler.
   add("no tables or filler", !/\|\s*-{3}|great question|i hope this helps/i.test(body));
   return out;
@@ -128,7 +149,8 @@ async function judge(c, r) {
     r.facts ? `Data the bot had (calculated from the test data):\n${r.facts}` : "",
     c.fixture?.web ? `Web content the bot was given:\n${c.fixture.web}` : "",
     `Bot reply:\n${r.reply}`,
-    `Bot logged: meal=${r.meal ? JSON.stringify(r.meal) : "none"}, weight_kg=${r.weight_kg ?? "none"}, note=${r.note ?? "none"}`,
+    c.fixture?.memories?.length ? `Its long-term memories: ${c.fixture.memories.map((m) => `[#${m.id} ${m.kind}] ${m.content}`).join("; ")}` : "",
+    `Bot logged: meal=${r.meal ? JSON.stringify(r.meal) : "none"}, weight_kg=${r.weight_kg ?? "none"}, memory changes=${JSON.stringify(r.memory ?? [])}`,
   ]
     .filter(Boolean)
     .join("\n\n");

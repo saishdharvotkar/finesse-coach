@@ -47,3 +47,4 @@ re-deciding things that were already settled.
 | [0009](decisions/0009-plain-dm-topics-only-in-groups.md) | Plain coach DM; topics only in crew groups |
 | [0010](decisions/0010-benchmark-with-ai-judge.md) | A benchmark with deterministic checks and an AI judge |
 | [0011](decisions/0011-workout-posts.md) | Workout posts: short in the group, in-depth in the DM |
+| [0012](decisions/0012-long-term-memory.md) | Long-term memory per person |

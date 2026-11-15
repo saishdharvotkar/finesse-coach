@@ -171,6 +171,16 @@ gh secret set EVAL_SECRET -R saishdharvotkar/finesse-coach
 Benchmark result commits don't trigger a redeploy (`paths-ignore` in
 `deploy.yml`).
 
+### Quota: the benchmark shares the coach's free limits
+
+The benchmark calls the same free-tier models as real coaching. A full run with
+`--repeat 2` is ~150 model calls (coach + judge). On a heavy testing day Gemini's
+free daily quota can run out, after which **both the benchmark and real messages
+fall back** to Groq and Workers AI (scores then measure the backups, not Gemini).
+Rate-limit cooldowns triggered during a run also apply to real messages.
+So: use `--case` / `--category` for quick checks, keep full runs to about one a
+day, and look at the "Models that answered" line before comparing scores.
+
 ## Adding cases
 
 1. Find a failure: a 👎 (or 🤔) reaction on a real reply
@@ -202,7 +212,7 @@ emoji, invented links, forbidden phrases). Leave judgement calls to the judge.
 |---|---|---|---|
 | Baseline | 92 | 71% | Invented last night's sleep when unsynced (43), wrong food emoji, off-topic drift, overconfident causes |
 | Round 1 | 91 | 71% | Fixed cases passed, others flipped: run-to-run variance plus judge errors (no access to the data, emoji rule too broad) |
-| Round 3 | see `evals/history.csv` | | Judge given the real data; `--repeat 2`; code guards for hypotheticals and requested numbers |
+| Round 3 (×2 runs) | 96 | 81% | Judge given the real data; code guards for hypotheticals and requested numbers. Gemini hit its daily quota mid-run, so most remaining failures were answered by backup models |
 
 ## Known gaps
 

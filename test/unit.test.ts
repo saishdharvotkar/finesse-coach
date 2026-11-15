@@ -6,6 +6,7 @@ import { garminSummary, readiness } from "../src/summary";
 import { addDays, localNow } from "../src/time";
 import { findUrls, wantsSearch } from "../src/tools";
 import { toJsonSchema } from "../src/workers-ai";
+import { formatMemories } from "../src/memory";
 import { daysTrained, publicPost, workoutDetailText } from "../src/workouts";
 
 describe("findUrls", () => {
@@ -201,5 +202,12 @@ describe("workout posts", () => {
     expect(text).toContain("Z1 73%, Z2 27%");
     expect(text).toContain("- 1: 1.00 km, 6:43, 6:43/km, HR 138/149");
     expect(text).toContain("143 → 153 bpm");
+  });
+});
+
+describe("memory", () => {
+  it("shows memories with ids so the model can update or forget them", () => {
+    expect(formatMemories([{ id: 7, kind: "goal", content: "69 kg by 31 Dec", updated_at: "x" }])).toBe("- [#7 goal] 69 kg by 31 Dec");
+    expect(formatMemories([])).toBe("- nothing yet");
   });
 });
