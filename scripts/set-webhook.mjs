@@ -40,6 +40,7 @@ await tg("setMyCommands", {
   scope: { type: "all_private_chats" },
   commands: [
     { command: "today", description: "Readiness and today's plan" },
+    { command: "search", description: "Search the web, e.g. /search lentil meal prep" },
     { command: "reset", description: "Clear chat history (logs stay)" },
     { command: "backup", description: "Ask the free backup model (to compare)" },
     { command: "help", description: "What I can do" },

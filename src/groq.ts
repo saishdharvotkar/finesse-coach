@@ -2,7 +2,14 @@ import type { Env } from "./env";
 import type { LlmRequest } from "./llm";
 import { toChatMessages } from "./openai-format";
 
-export class RateLimitError extends Error {}
+export class RateLimitError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
 
 /** Groq's OpenAI-compatible chat endpoint, in JSON mode with reasoning hidden. */
 export async function generateGroq(env: Env, req: LlmRequest, model: string, timeoutMs: number): Promise<string> {
@@ -15,14 +22,17 @@ export async function generateGroq(env: Env, req: LlmRequest, model: string, tim
     body: JSON.stringify({
       model,
       messages: toChatMessages(req.system, req.contents),
-      max_tokens: 1200,
+      max_tokens: 2000,
       temperature: 0.4,
       ...(req.responseSchema ? { response_format: { type: "json_object" } } : {}),
       ...reasoning,
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (res.status === 429) throw new RateLimitError(`groq ${model} 429`);
+  if (res.status === 429) {
+    const seconds = Number(res.headers.get("retry-after"));
+    throw new RateLimitError(`groq ${model} 429`, Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 60_000);
+  }
   if (!res.ok) throw new Error(`groq ${model} ${res.status}: ${(await res.text()).slice(0, 160)}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   const text = data.choices?.[0]?.message?.content?.trim();

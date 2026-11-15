@@ -11,7 +11,13 @@ export type TgMessage = {
   text?: string;
   caption?: string;
   photo?: TgPhotoSize[];
+  video?: TgFile & { duration?: number };
+  video_note?: TgFile & { duration?: number };
+  voice?: TgFile & { duration?: number };
+  audio?: TgFile & { duration?: number };
+  document?: TgFile & { file_name?: string };
 };
+export type TgFile = { file_id: string; file_size?: number; mime_type?: string };
 export type TgUpdate = { update_id: number; message?: TgMessage };
 
 async function call<T>(env: Env, method: string, body: object): Promise<T> {
@@ -48,6 +54,17 @@ export const sendTyping = (env: Env, chatId: number, threadId?: number) =>
 /** Creates a topic in a group with Topics on (the bot needs the "Manage Topics" admin right). */
 export const createTopic = (env: Env, chatId: number, name: string) =>
   call<{ message_thread_id: number; name: string }>(env, "createForumTopic", { chat_id: chatId, name });
+
+/** Telegram lets bots download files up to 20 MB. */
+export const MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+
+/** Downloads any file the user sent (video, voice note) as raw bytes. */
+export async function downloadFile(env: Env, fileId: string): Promise<{ bytes: ArrayBuffer; path: string }> {
+  const file = await call<{ file_path: string; file_size?: number }>(env, "getFile", { file_id: fileId });
+  const res = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${file.file_path}`);
+  if (!res.ok) throw new Error(`File download failed: ${res.status}`);
+  return { bytes: await res.arrayBuffer(), path: file.file_path };
+}
 
 /** Downloads a photo at a size good enough to judge food, without blowing the Worker CPU budget. */
 export async function downloadPhoto(env: Env, sizes: TgPhotoSize[]): Promise<{ mime: string; base64: string }> {

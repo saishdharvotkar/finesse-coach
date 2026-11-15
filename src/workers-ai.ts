@@ -29,7 +29,7 @@ export async function generateWorkersAi(env: Env, req: LlmRequest): Promise<stri
   const ai = env.AI as unknown as { run(model: string, inputs: object): Promise<{ response?: unknown }> };
   const out = await ai.run(env.WORKERS_AI_MODEL, {
     messages: toChatMessages(req.system, req.contents),
-    max_tokens: 1200,
+    max_tokens: 2000,
     ...(req.responseSchema
       ? { response_format: { type: "json_schema", json_schema: toJsonSchema(req.responseSchema as SchemaNode) } }
       : {}),

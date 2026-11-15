@@ -3,7 +3,17 @@ import * as db from "./db";
 import type { Env } from "./env";
 import { handleGroupMessage } from "./groups";
 import { fetchWellness } from "./intervals";
-import { downloadPhoto, sendMessage, sendTyping, type TgMessage, type TgUpdate } from "./telegram";
+import { transcribe } from "./tools";
+import {
+  downloadFile,
+  downloadPhoto,
+  MAX_DOWNLOAD_BYTES,
+  sendMessage,
+  sendTyping,
+  type TgFile,
+  type TgMessage,
+  type TgUpdate,
+} from "./telegram";
 import { localNow } from "./time";
 
 const HELP = [
@@ -13,6 +23,9 @@ const HELP = [
   "- tell me your weigh-in, e.g. \"70.6 this morning\"",
   "",
   "**/today**: readiness and today's plan",
+  "- send a **recipe link or TikTok** and I'll read it and adjust it for your goals",
+  "- send a **saved video** (e.g. a TikTok you saved) or a **voice note** and I'll listen to it",
+  "**/search** <what>: search the web, e.g. /search high-fibre lentil meal prep",
   "**/reset**: clear our chat history (your logs stay)",
   "**/backup** <message>: ask the free backup model instead, to compare",
 ].join("\n");
@@ -58,15 +71,46 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
 
   // "/backup <message>" (or a photo captioned "/backup ...") forces the free fallback model, to compare quality.
   const forceBackup = command === "/backup";
+  const forceSearch = command === "/search" ? text.replace(/^\/search(@\S+)?\s*/i, "").trim() : undefined;
   const body = forceBackup ? text.replace(/^\/backup(@\S+)?\s*/i, "") : text;
+  const notify = (t: string) => reply(t);
+  if (command === "/search" && !forceSearch) return reply("Usage: /search high-fibre lentil meal prep");
+
+  // Videos and voice notes: transcribe what's said, then coach on it.
+  const media: (TgFile & { duration?: number }) | undefined =
+    msg.video ?? msg.video_note ?? msg.voice ?? msg.audio ?? (msg.document?.mime_type?.startsWith("video/") ? msg.document : undefined);
+  if (media) {
+    const deadline = Date.now() + 26_000; // download + transcription + reply share the Worker's time limit
+    if ((media.file_size ?? 0) > MAX_DOWNLOAD_BYTES) {
+      return reply("That file is over Telegram's 20 MB limit for bots. Send a shorter clip, or a screenshot of the recipe.");
+    }
+    const isVoice = Boolean(msg.voice || msg.audio);
+    const { bytes, path } = await downloadFile(env, media.file_id);
+    const transcript = await transcribe(env, bytes, path.split("/").pop() || (isVoice ? "voice.ogg" : "video.mp4")).catch(
+      (e: Error) => `(couldn't transcribe: ${e.message})`,
+    );
+    if (isVoice) {
+      return reply(await coachTurn(env, user, { text: `[Voice note] ${transcript}` }, { notify, deadline }));
+    }
+    const heard = transcript || "(no speech detected: the recipe may only be shown on screen)";
+    return reply(
+      await coachTurn(
+        env,
+        user,
+        { text: body || "(video, no caption)", attachments: [`[Video transcript]\n${heard.slice(0, 5_000)}`] },
+        { notify, deadline },
+      ),
+    );
+  }
 
   if (msg.photo?.length) {
     const image = await downloadPhoto(env, msg.photo);
-    return reply(await coachTurn(env, user, { text: body, image }, { forceBackup }));
+    return reply(await coachTurn(env, user, { text: body, image }, { forceBackup, notify }));
   }
-  if (body) return reply(await coachTurn(env, user, { text: body }, { forceBackup }));
+  if (forceSearch) return reply(await coachTurn(env, user, { text: forceSearch }, { forceSearch, notify }));
+  if (body) return reply(await coachTurn(env, user, { text: body }, { forceBackup, notify }));
   if (forceBackup) return reply("Usage: /backup how was my run?");
-  return reply("I can read text and photos for now.");
+  return reply("I can read text, photos, links, videos and voice notes.");
 }
 
 async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {

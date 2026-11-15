@@ -48,11 +48,11 @@ export async function complete(
   env: Env,
   req: LlmRequest,
   kind: Kind,
-  opts: { userId?: number; forceBackup?: boolean } = {},
+  opts: { userId?: number; forceBackup?: boolean; budgetMs?: number } = {},
 ): Promise<LlmResult> {
   const steps = ROUTES[kind].filter((s) => (s.provider === "groq" ? Boolean(env.GROQ_API_KEY) : true));
   const route = opts.forceBackup ? steps.slice(1) : steps;
-  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  const deadline = Date.now() + Math.min(TOTAL_BUDGET_MS, opts.budgetMs ?? TOTAL_BUDGET_MS);
   const errors: string[] = [];
 
   for (const [i, step] of route.entries()) {
@@ -82,7 +82,10 @@ export async function complete(
         (step.provider === "gemini"
           ? message.split(" | ").every((part) => /\b429\b/.test(part))
           : /\b429\b/.test(message));
-      if (rateLimited) await db.setState(env.DB, cooldownKey, String(Date.now() + COOLDOWN_MS));
+      if (rateLimited) {
+        const pause = err instanceof RateLimitError && err.retryAfterMs ? err.retryAfterMs : COOLDOWN_MS;
+        await db.setState(env.DB, cooldownKey, String(Date.now() + pause));
+      }
     }
   }
   throw new Error(`All models failed: ${errors.join(" | ")}`);

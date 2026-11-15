@@ -7,12 +7,14 @@ import { BASE_PROMPT, MORNING_BRIEF_INSTRUCTION, RESPONSE_SCHEMA } from "./promp
 import { CONTEXT, type Kind } from "./routes";
 import { garminSummary } from "./summary";
 import { addDays, localNow, weekdayIndex } from "./time";
+import { findUrls, readLink, search, wantsSearch, webEnabled } from "./tools";
 
 type CoachResponse = {
   reply: string;
   meal: db.Meal | null;
   weight_kg: number | null;
   note: string | null;
+  search_query: string | null;
 };
 
 const total = (meals: db.Meal[], key: "kcal" | "sat_fat_g" | "fibre_g" | "protein_g") =>
@@ -101,31 +103,69 @@ function parseJson(raw: string): CoachResponse {
   try {
     const r = JSON.parse(raw) as Partial<CoachResponse>;
     if (typeof r.reply === "string" && r.reply.trim()) {
-      return { reply: r.reply, meal: r.meal ?? null, weight_kg: r.weight_kg ?? null, note: r.note ?? null };
+      return {
+        reply: r.reply,
+        meal: r.meal ?? null,
+        weight_kg: r.weight_kg ?? null,
+        note: r.note ?? null,
+        search_query: typeof r.search_query === "string" && r.search_query.trim() ? r.search_query.trim() : null,
+      };
     }
   } catch {
     // Fall through: treat the raw text as the reply.
   }
-  return { reply: raw, meal: null, weight_kg: null, note: null };
+  return { reply: raw, meal: null, weight_kg: null, note: null, search_query: null };
 }
 
-/** One chat turn: builds context, runs the model route, applies any logging, stores history. Returns the reply. */
-export async function coachTurn(
-  env: Env,
-  user: db.User,
-  input: { text: string; image?: { mime: string; base64: string } },
-  opts: { forceBackup?: boolean } = {},
-): Promise<string> {
+const TURN_BUDGET_MS = 25_000; // Workers allow ~30 s of work after answering Telegram.
+
+export type TurnInput = {
+  text: string;
+  image?: { mime: string; base64: string };
+  /** Extra context already fetched for this turn, e.g. a video transcript. */
+  attachments?: string[];
+};
+
+export type TurnOptions = {
+  forceBackup?: boolean;
+  /** Run this web search before answering (the /search command). */
+  forceSearch?: string;
+  /** Sends a short progress message ("Looking up …") while the turn runs. */
+  notify?: (text: string) => Promise<unknown>;
+  /** Absolute time (ms) the reply must be ready by; defaults to TURN_BUDGET_MS from now. */
+  deadline?: number;
+};
+
+/**
+ * One chat turn: runs any web tools the message needs (links, searches), builds
+ * context, runs the model route, does one model-requested search if asked,
+ * applies logging and stores history. Returns the reply.
+ */
+export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts: TurnOptions = {}): Promise<string> {
+  const deadline = opts.deadline ?? Date.now() + TURN_BUDGET_MS;
   const now = localNow(env.COACH_TZ);
   const kind: Kind = input.image ? "photo" : "text";
-  const [system, history] = await Promise.all([
+
+  // 1. Tools before the model: read any links, and search if the message clearly asks for it.
+  const urls = findUrls(input.text);
+  const autoSearch = !input.image && urls.length === 0 && webEnabled(env) && wantsSearch(input.text);
+  const query = opts.forceSearch ?? (autoSearch ? input.text.slice(0, 300) : null);
+  const tools: Promise<string>[] = [
+    ...urls.map((u) => readLink(env, u, now.date).catch((e: Error) => `[Couldn't open ${u}: ${e.message}]`)),
+    ...(query ? [search(env, query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`)] : []),
+  ];
+
+  const [system, history, ...fetched] = await Promise.all([
     buildSystemPrompt(env, user, kind),
     db.recentMessages(env.DB, user.telegram_id, CONTEXT[kind].history),
+    ...tools,
   ]);
 
+  const said = input.text || (input.image ? "(photo, no caption)" : "");
+  const userText = [said, ...(input.attachments ?? []), ...fetched].join("\n\n");
   const parts: Part[] = [];
   if (input.image) parts.push({ inline_data: { mime_type: input.image.mime, data: input.image.base64 } });
-  parts.push({ text: input.text || (input.image ? "(photo, no caption)" : "") });
+  parts.push({ text: userText });
 
   const past = toContents(history);
   const contents: Content[] =
@@ -133,15 +173,32 @@ export async function coachTurn(
       ? [...past.slice(0, -1), { role: "user", parts: [...past.at(-1)!.parts, ...parts] }]
       : [...past, { role: "user", parts }];
 
-  const res = parse(
-    await complete(env, { system, contents, responseSchema: RESPONSE_SCHEMA }, kind, {
+  const ask = (c: Content[]) =>
+    complete(env, { system, contents: c, responseSchema: RESPONSE_SCHEMA }, kind, {
       userId: user.telegram_id,
       forceBackup: opts.forceBackup,
-    }),
-  );
+      budgetMs: deadline - Date.now(),
+    });
+
+  let res = parse(await ask(contents));
+
+  // 2. The model asked for a search it wasn't given: run it once and ask again.
+  if (res.search_query && !query) {
+    if (webEnabled(env) && deadline - Date.now() > 9_000) {
+      await opts.notify?.(`🔎 Looking up: ${res.search_query}`);
+      const found = await search(env, res.search_query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`);
+      const last = contents.at(-1)!;
+      res = parse(await ask([...contents.slice(0, -1), { role: "user", parts: [...last.parts, { text: found }] }]));
+    } else {
+      res = { ...res, reply: `${res.reply}\n\n(I couldn't search just now. Try /search ${res.search_query})` };
+    }
+  }
 
   // Question before answer: these two must be written in order, or history reads back scrambled.
-  await db.addMessage(env.DB, user.telegram_id, "user", input.image ? `[photo] ${input.text}`.trim() : input.text);
+  const stored = [input.image ? "[photo]" : "", said, ...(input.attachments ?? []).map((a) => a.slice(0, 1_500))]
+    .filter(Boolean)
+    .join("\n");
+  await db.addMessage(env.DB, user.telegram_id, "user", stored);
   await db.addMessage(env.DB, user.telegram_id, "model", res.reply.replace(BACKUP_FOOTER, ""));
   const writes: Promise<unknown>[] = [];
   if (res.meal?.description) writes.push(db.addMeal(env.DB, user.telegram_id, now.date, res.meal));

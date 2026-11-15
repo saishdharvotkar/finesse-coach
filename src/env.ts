@@ -9,6 +9,8 @@ export interface Env {
   GEMINI_API_KEY: string;
   /** Optional: Groq free tier, used as the second step in routes.ts when set. */
   GROQ_API_KEY?: string;
+  /** Optional: Tavily web search and page reading (free ~1,000 credits a month). */
+  TAVILY_API_KEY?: string;
   /** Primary model, e.g. gemini-3.8-flash. */
   GEMINI_MODEL: string;
   /** Comma-separated models to try when the primary is overloaded. */

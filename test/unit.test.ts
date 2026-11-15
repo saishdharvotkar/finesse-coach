@@ -3,7 +3,28 @@ import { chunk, toTelegramHtml } from "../src/format";
 import { toContents } from "../src/coach";
 import { garminSummary, readiness } from "../src/summary";
 import { addDays, localNow } from "../src/time";
+import { findUrls, wantsSearch } from "../src/tools";
 import { toJsonSchema } from "../src/workers-ai";
+
+describe("findUrls", () => {
+  it("finds links, strips trailing punctuation, dedupes and caps at two", () => {
+    expect(findUrls("try https://a.com/x, and https://b.com/y). also https://a.com/x and https://c.com")).toEqual([
+      "https://a.com/x",
+      "https://b.com/y",
+    ]);
+  });
+});
+
+describe("wantsSearch", () => {
+  it("searches for clear web requests", () => {
+    expect(wantsSearch("can you find me some lentil recipes")).toBe(true);
+    expect(wantsSearch("any tiktok meal prep ideas?")).toBe(true);
+  });
+  it("doesn't search for normal coaching questions", () => {
+    expect(wantsSearch("how did I sleep last night?")).toBe(false);
+    expect(wantsSearch("70.4 this morning")).toBe(false);
+  });
+});
 
 describe("toJsonSchema", () => {
   it("lowercases types and turns nullable into anyOf null", () => {
