@@ -8,6 +8,7 @@ import { CONTEXT, type Kind } from "./routes";
 import { garminSummary } from "./summary";
 import { addDays, localNow, weekdayIndex } from "./time";
 import { findUrls, readLink, search, wantsSearch, webEnabled } from "./tools";
+import { dailyCounter, getTargets } from "./food";
 
 type CoachResponse = {
   reply: string;
@@ -218,7 +219,14 @@ export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts:
   if (res.note?.trim()) writes.push(db.addNote(env.DB, user.telegram_id, now.date, res.note.trim()));
   await Promise.all(writes);
 
-  return res.reply;
+  // When a meal was logged, add the code-calculated daily counter under the reply (above any backup label).
+  if (!res.meal?.description) return res.reply;
+  const [meals, targets] = await Promise.all([
+    db.mealsOn(env.DB, user.telegram_id, now.date),
+    getTargets(env.DB, user.telegram_id),
+  ]);
+  const label = res.reply.match(BACKUP_FOOTER)?.[0] ?? "";
+  return `${res.reply.replace(BACKUP_FOOTER, "")}\n\n${dailyCounter(meals, targets)}${label}`;
 }
 
 /** The unprompted morning check-in (also available on demand via /today). */

@@ -1,6 +1,7 @@
 import { coachTurn, morningBrief } from "./coach";
 import * as db from "./db";
 import type { Env } from "./env";
+import { foodDetails, getTargets } from "./food";
 import { handleGroupMessage } from "./groups";
 import { fetchWellness } from "./intervals";
 import { transcribe } from "./tools";
@@ -25,6 +26,7 @@ const HELP = [
   "**/today**: readiness and today's plan",
   "- send a **recipe link or TikTok** and I'll read it and adjust it for your goals",
   "- send a **saved video** (e.g. a TikTok you saved) or a **voice note** and I'll listen to it",
+  "**/food**: today's food log with the numbers (or just reply \"details\")",
   "**/search** <what>: search the web, e.g. /search high-fibre lentil meal prep",
   "**/reset**: clear our chat history (your logs stay)",
   "**/backup** <message>: ask the free backup model instead, to compare",
@@ -61,6 +63,15 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0]!.toLowerCase() : null;
 
   if (command === "/start" || command === "/help") return reply(HELP);
+  // "/food", or just "details" / "numbers" / "macros": today's food log with the actual numbers.
+  if (command === "/food" || /^(details|numbers|macros|totals)\W*$/i.test(text)) {
+    const now = localNow(env.COACH_TZ);
+    const [meals, targets] = await Promise.all([
+      db.mealsOn(env.DB, user.telegram_id, now.date),
+      getTargets(env.DB, user.telegram_id),
+    ]);
+    return reply(foodDetails(meals, targets));
+  }
   if (command === "/reset") {
     await db.clearMessages(env.DB, user.telegram_id);
     return reply("Chat history cleared. Your food, weight and notes are still logged.");

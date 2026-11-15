@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chunk, toTelegramHtml } from "../src/format";
 import { toContents } from "../src/coach";
+import { dailyCounter, foodDetails } from "../src/food";
 import { garminSummary, readiness } from "../src/summary";
 import { addDays, localNow } from "../src/time";
 import { findUrls, wantsSearch } from "../src/tools";
@@ -131,5 +132,30 @@ describe("garminSummary", () => {
     expect(text).toContain("This week (since Monday 2026-11-09): 1 sessions, running 3.4 km over 1 runs");
     expect(text.indexOf("2026-11-13: 49")).toBeLessThan(text.indexOf("2026-11-12: 55"));
     expect(text).toContain("3.4 km, 24 min, 7:05/km, avg HR 148 (max 161), HR zones % 73/27/0/0/0/0/0");
+  });
+});
+
+describe("dailyCounter", () => {
+  const t = { sat_fat_g: 20, fibre_g: 10, kcal: 2100, protein_g: 120 };
+  const meal = (verdict: string, sat: number, fibre: number) => ({
+    description: "x",
+    kcal: 500,
+    sat_fat_g: sat,
+    fibre_g: fibre,
+    protein_g: 30,
+    verdict,
+  });
+  it("shows a dot per meal and bars without numbers", () => {
+    expect(dailyCounter([meal("green", 4, 6), meal("amber", 4, 2)], t)).toBe(
+      "Today 🟢🟡 · Sat fat budget ▰▰▱▱▱ · Fibre goal ▰▰▰▰▱",
+    );
+  });
+  it("warns when saturated fat is nearly used or over, and ticks fibre when done", () => {
+    expect(dailyCounter([meal("red", 17, 11)], t)).toContain("🟡 nearly used");
+    expect(dailyCounter([meal("red", 25, 11)], t)).toContain("▰▰▰▰▰ 🔴 over");
+    expect(dailyCounter([meal("green", 2, 11)], t)).toContain("Fibre goal ▰▰▰▰▰ ✅");
+  });
+  it("lists the actual numbers in the details view", () => {
+    expect(foodDetails([meal("green", 4, 6)], t)).toContain("sat fat 4 of 20 g");
   });
 });
