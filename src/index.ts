@@ -1,4 +1,5 @@
-import { coachTurn, morningBrief } from "./coach";
+import { coachTurn, type Fixture, morningBrief, runTurn } from "./coach";
+import { complete } from "./llm";
 import * as db from "./db";
 import type { Env } from "./env";
 import { foodDetails, getTargets } from "./food";
@@ -46,7 +47,10 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
     return handleGroupMessage(env, msg, isAllowed(env, from.id));
   }
   if (msg.chat.type !== "private") return;
-  const reply = (text: string) => sendMessage(env, msg.chat.id, text, msg.message_thread_id);
+  const reply = async (text: string) => {
+    const ids = await sendMessage(env, msg.chat.id, text, msg.message_thread_id);
+    await recordSent(env, msg.chat.id, ids, text);
+  };
 
   if (!isAllowed(env, from.id)) {
     await reply(`This is a private coach. Your Telegram ID is ${from.id}.`);
@@ -78,7 +82,7 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
   }
 
   await sendTyping(env, msg.chat.id, msg.message_thread_id);
-  if (command === "/today") return reply(await morningBrief(env, user));
+  if (command === "/today") return reply((await morningBrief(env, user)).text);
 
   // "/backup <message>" (or a photo captioned "/backup ...") forces the free fallback model, to compare quality.
   const forceBackup = command === "/backup";
@@ -124,7 +128,35 @@ async function handleMessage(env: Env, msg: TgMessage): Promise<void> {
   return reply("I can read text, photos, links, videos and voice notes.");
 }
 
+async function recordSent(env: Env, chatId: number, ids: number[], text: string): Promise<void> {
+  await env.DB.batch(
+    ids.map((id) =>
+      env.DB.prepare("INSERT OR IGNORE INTO bot_messages (chat_id, message_id, content) VALUES (?, ?, ?)").bind(
+        chatId,
+        id,
+        text.slice(0, 4_000),
+      ),
+    ),
+  ).catch(() => undefined);
+}
+
+/** 👍 / 👎 (or any emoji) on a coach reply: store it with the reply text, for benchmarks and tuning. */
+async function handleReaction(env: Env, r: NonNullable<TgUpdate["message_reaction"]>): Promise<void> {
+  const emoji = r.new_reaction.map((x) => x.emoji ?? x.type).join("");
+  if (!emoji) return; // reaction removed
+  const sent = await env.DB.prepare("SELECT content FROM bot_messages WHERE chat_id = ? AND message_id = ?")
+    .bind(r.chat.id, r.message_id)
+    .first<{ content: string }>();
+  await env.DB.prepare("INSERT INTO feedback (chat_id, message_id, user_id, emoji, content) VALUES (?, ?, ?, ?, ?)")
+    .bind(r.chat.id, r.message_id, r.user?.id ?? null, emoji, sent?.content ?? null)
+    .run();
+}
+
 async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
+  if (update.message_reaction) {
+    if (await db.claimUpdate(env.DB, update.update_id)) await handleReaction(env, update.message_reaction);
+    return;
+  }
   if (!update.message) return;
   if (!(await db.claimUpdate(env.DB, update.update_id))) return;
   try {
@@ -163,7 +195,8 @@ async function runMorningBriefs(env: Env): Promise<void> {
         );
         if (!wellness.find((w) => w.id === now.date)?.sleepSecs) continue; // Not synced yet; next tick.
       }
-      await sendMessage(env, user.chat_id!, await morningBrief(env, user));
+      const brief = (await morningBrief(env, user)).text;
+      await recordSent(env, user.chat_id!, await sendMessage(env, user.chat_id!, brief), brief);
       await db.setState(env.DB, key, new Date().toISOString());
     } catch (err) {
       console.error("morning brief failed", user.telegram_id, err);
@@ -171,10 +204,60 @@ async function runMorningBriefs(env: Env): Promise<void> {
   }
 }
 
+type EvalRequest = {
+  mode?: "turn" | "brief";
+  text?: string;
+  image?: { mime: string; base64: string };
+  fixture?: Fixture;
+  /** One model step, e.g. "gemini" or "groq:openai/gpt-oss-120b". Omit to use the normal route. */
+  only?: string;
+};
+type JudgeRequest = { system: string; prompt: string; schema: object; only?: string };
+
+/** Benchmark: answers one scenario with fixed data, writing nothing and messaging nobody. */
+async function runEval(env: Env, body: EvalRequest) {
+  const ownerId = Number((env.ALLOWED_TELEGRAM_IDS ?? "").split(",")[0]);
+  const user = await db.getUser(env.DB, ownerId);
+  if (!user) throw new Error("owner not set up");
+  const started = Date.now();
+  if (body.mode === "brief") {
+    const b = await morningBrief(env, user, { dryRun: true, fixture: body.fixture, only: body.only });
+    return { reply: b.text, provider: b.provider, kind: "brief", ms: Date.now() - started };
+  }
+  const t = await runTurn(
+    env,
+    user,
+    { text: body.text ?? "", image: body.image },
+    { dryRun: true, fixture: body.fixture ?? {}, only: body.only },
+  );
+  const { reply: raw, ...logged } = t.res;
+  return { reply: t.text, raw_reply: raw, ...logged, provider: t.provider, kind: t.kind, ms: Date.now() - started };
+}
+
+/** Benchmark grader: one model call with the judge's prompt and schema. */
+async function runJudge(env: Env, body: JudgeRequest) {
+  const r = await complete(
+    env,
+    { system: body.system, contents: [{ role: "user", parts: [{ text: body.prompt }] }], responseSchema: body.schema },
+    "text",
+    { only: body.only },
+  );
+  return { text: r.text, provider: r.provider };
+}
+
 export default {
   async fetch(req, env, ctx): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/health") return new Response("ok");
+    if ((url.pathname === "/eval" || url.pathname === "/judge") && req.method === "POST") {
+      if (req.headers.get("X-Eval-Secret") !== env.TELEGRAM_WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+      try {
+        const body = (await req.json()) as EvalRequest & JudgeRequest;
+        return Response.json(url.pathname === "/eval" ? await runEval(env, body) : await runJudge(env, body));
+      } catch (err) {
+        return Response.json({ error: (err as Error).message }, { status: 500 });
+      }
+    }
     if (url.pathname === "/telegram" && req.method === "POST") {
       if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
         return new Response("forbidden", { status: 403 });

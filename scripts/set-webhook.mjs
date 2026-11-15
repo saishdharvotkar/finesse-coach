@@ -33,7 +33,7 @@ async function tg(method, body) {
 await tg("setWebhook", {
   url: `${base}/telegram`,
   secret_token: vars.TELEGRAM_WEBHOOK_SECRET,
-  allowed_updates: ["message"],
+  allowed_updates: ["message", "message_reaction"],
   drop_pending_updates: true,
 });
 await tg("setMyCommands", {

@@ -1,7 +1,7 @@
 import * as db from "./db";
 import type { Env } from "./env";
 import type { Content, Part } from "./gemini";
-import { fetchRecent } from "./intervals";
+import { type Activity, fetchRecent, type Wellness } from "./intervals";
 import { complete, type LlmResult } from "./llm";
 import { BASE_PROMPT, MORNING_BRIEF_INSTRUCTION, RESPONSE_SCHEMA } from "./prompt";
 import { CONTEXT, type Kind } from "./routes";
@@ -18,33 +18,60 @@ type CoachResponse = {
   search_query: string | null;
 };
 
+/**
+ * Fixed, made-up context for benchmark runs: replaces the live clock, Garmin data,
+ * food log, weigh-ins, notes, chat history and web results, so results are repeatable.
+ */
+export type Fixture = {
+  date?: string;
+  time?: string;
+  weekday?: string;
+  wellness?: Wellness[];
+  activities?: Activity[];
+  meals?: db.Meal[];
+  weights?: { local_date: string; kg: number }[];
+  notes?: { local_date: string; note: string }[];
+  history?: db.ChatMessage[];
+  /** Stands in for search results or a linked page. */
+  web?: string;
+};
+
+function nowFor(env: Env, fixture?: Fixture) {
+  const live = localNow(env.COACH_TZ);
+  return fixture?.date
+    ? { ...live, date: fixture.date, time: fixture.time ?? "08:00", weekday: fixture.weekday ?? live.weekday }
+    : live;
+}
+
 const total = (meals: db.Meal[], key: "kcal" | "sat_fat_g" | "fibre_g" | "protein_g") =>
   Math.round(meals.reduce((s, m) => s + (m[key] ?? 0), 0));
 
-async function buildSystemPrompt(env: Env, user: db.User, kind: Kind): Promise<string> {
-  const now = localNow(env.COACH_TZ);
+async function buildSystemPrompt(env: Env, user: db.User, kind: Kind, fixture?: Fixture): Promise<string> {
+  const now = nowFor(env, fixture);
   const ctx = CONTEXT[kind];
+  const summarise = (wellness: Wellness[], activities: Activity[]) =>
+    garminSummary(wellness, activities, {
+      today: now.date,
+      weekdayIndex: weekdayIndex(now.weekday),
+      wellnessDays: ctx.wellnessDays,
+      activityDays: ctx.activityDays,
+    });
   const [docs, meals, weights, notes, garmin] = await Promise.all([
     db.getDocuments(env.DB, user.telegram_id),
-    db.mealsOn(env.DB, user.telegram_id, now.date),
-    db.recentWeights(env.DB, user.telegram_id, 7),
-    db.recentNotes(env.DB, user.telegram_id, addDays(now.date, -30)),
-    user.intervals_athlete_id && user.intervals_api_key
-      ? fetchRecent(
-          { athleteId: user.intervals_athlete_id, apiKey: user.intervals_api_key },
-          addDays(now.date, -21),
-          now.date,
-        )
-          .then(({ wellness, activities }) =>
-            garminSummary(wellness, activities, {
-              today: now.date,
-              weekdayIndex: weekdayIndex(now.weekday),
-              wellnessDays: ctx.wellnessDays,
-              activityDays: ctx.activityDays,
-            }),
+    fixture ? fixture.meals ?? [] : db.mealsOn(env.DB, user.telegram_id, now.date),
+    fixture ? fixture.weights ?? [] : db.recentWeights(env.DB, user.telegram_id, 7),
+    fixture ? fixture.notes ?? [] : db.recentNotes(env.DB, user.telegram_id, addDays(now.date, -30)),
+    fixture
+      ? Promise.resolve(summarise(fixture.wellness ?? [], fixture.activities ?? []))
+      : user.intervals_athlete_id && user.intervals_api_key
+        ? fetchRecent(
+            { athleteId: user.intervals_athlete_id, apiKey: user.intervals_api_key },
+            addDays(now.date, -21),
+            now.date,
           )
-          .catch((err: Error) => `Garmin data unavailable right now (${err.message}).`)
-      : Promise.resolve("No Intervals.icu account linked."),
+            .then(({ wellness, activities }) => summarise(wellness, activities))
+            .catch((err: Error) => `Garmin data unavailable right now (${err.message}).`)
+        : Promise.resolve("No Intervals.icu account linked."),
   ]);
 
   const mealLines = meals.length
@@ -135,6 +162,19 @@ export type TurnOptions = {
   notify?: (text: string) => Promise<unknown>;
   /** Absolute time (ms) the reply must be ready by; defaults to TURN_BUDGET_MS from now. */
   deadline?: number;
+  /** Benchmark mode: write nothing (no history, meals, weights, notes) and use the fixture. */
+  dryRun?: boolean;
+  fixture?: Fixture;
+  /** Benchmark mode: use only this model step, e.g. "gemini" or "groq:openai/gpt-oss-120b". */
+  only?: string;
+};
+
+export type TurnResult = {
+  /** What gets sent to the user, including the daily counter and any backup label. */
+  text: string;
+  res: CoachResponse;
+  kind: Kind;
+  provider: string;
 };
 
 /**
@@ -143,22 +183,35 @@ export type TurnOptions = {
  * applies logging and stores history. Returns the reply.
  */
 export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts: TurnOptions = {}): Promise<string> {
+  return (await runTurn(env, user, input, opts)).text;
+}
+
+export async function runTurn(env: Env, user: db.User, input: TurnInput, opts: TurnOptions = {}): Promise<TurnResult> {
   const deadline = opts.deadline ?? Date.now() + TURN_BUDGET_MS;
-  const now = localNow(env.COACH_TZ);
+  const fixture = opts.fixture;
+  const now = nowFor(env, fixture);
+  const live = !opts.dryRun;
 
   // 1. Tools before the model: read any links, and search if the message clearly asks for it.
   const urls = findUrls(input.text);
   const autoSearch = !input.image && urls.length === 0 && webEnabled(env) && wantsSearch(input.text);
   const query = opts.forceSearch ?? (autoSearch ? input.text.slice(0, 300) : null);
-  const kind: Kind = input.image ? "photo" : urls.length || query ? "web" : "text";
-  const tools: Promise<string>[] = [
-    ...urls.map((u) => readLink(env, u, now.date).catch((e: Error) => `[Couldn't open ${u}: ${e.message}]`)),
-    ...(query ? [search(env, query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`)] : []),
-  ];
+  const kind: Kind = input.image ? "photo" : urls.length || query || fixture?.web ? "web" : "text";
+  // Benchmarks never spend search credits: the fixture's "web" text stands in for tool results.
+  const tools: Promise<string>[] = !live
+    ? fixture?.web
+      ? [Promise.resolve(fixture.web)]
+      : []
+    : [
+        ...urls.map((u) => readLink(env, u, now.date).catch((e: Error) => `[Couldn't open ${u}: ${e.message}]`)),
+        ...(query ? [search(env, query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`)] : []),
+      ];
+  const historyFor = (limit: number) =>
+    fixture ? Promise.resolve((fixture.history ?? []).slice(-limit)) : db.recentMessages(env.DB, user.telegram_id, limit);
 
   const [system, history, ...fetched] = await Promise.all([
-    buildSystemPrompt(env, user, kind),
-    db.recentMessages(env.DB, user.telegram_id, CONTEXT[kind].history),
+    buildSystemPrompt(env, user, kind, fixture),
+    historyFor(CONTEXT[kind].history),
     ...tools,
   ]);
 
@@ -174,24 +227,29 @@ export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts:
       ? [...past.slice(0, -1), { role: "user", parts: [...past.at(-1)!.parts, ...parts] }]
       : [...past, { role: "user", parts }];
 
-  const ask = (c: Content[], k: Kind = kind, sys = system) =>
-    complete(env, { system: sys, contents: c, responseSchema: RESPONSE_SCHEMA }, k, {
-      userId: user.telegram_id,
+  let provider = "";
+  const ask = async (c: Content[], k: Kind = kind, sys = system) => {
+    const result = await complete(env, { system: sys, contents: c, responseSchema: RESPONSE_SCHEMA }, k, {
+      userId: live ? user.telegram_id : undefined,
       forceBackup: opts.forceBackup,
       budgetMs: deadline - Date.now(),
+      only: opts.only,
     });
+    provider = result.provider;
+    return result;
+  };
 
   let res = parse(await ask(contents));
 
   // 2. The model asked for a search it wasn't given: run it once and ask again.
-  if (res.search_query && !query) {
+  if (res.search_query && !query && live) {
     if (webEnabled(env) && deadline - Date.now() > 9_000) {
       await opts.notify?.(`🔎 Looking up: ${res.search_query}`);
       // Second pass: slimmer "web" context so the search results fit every model's limits.
       const [found, webSystem, webHistory] = await Promise.all([
         search(env, res.search_query, now.date).catch((e: Error) => `[Web search failed: ${e.message}]`),
         buildSystemPrompt(env, user, "web"),
-        db.recentMessages(env.DB, user.telegram_id, CONTEXT.web.history),
+        historyFor(CONTEXT.web.history),
       ]);
       const webPast = toContents(webHistory);
       const turn: Content = { role: "user", parts: [...parts, { text: found }] };
@@ -205,48 +263,58 @@ export async function coachTurn(env: Env, user: db.User, input: TurnInput, opts:
     }
   }
 
-  // Question before answer: these two must be written in order, or history reads back scrambled.
-  const stored = [input.image ? "[photo]" : "", said, ...(input.attachments ?? []).map((a) => a.slice(0, 1_500))]
-    .filter(Boolean)
-    .join("\n");
-  await db.addMessage(env.DB, user.telegram_id, "user", stored);
-  await db.addMessage(env.DB, user.telegram_id, "model", res.reply.replace(BACKUP_FOOTER, ""));
-  const writes: Promise<unknown>[] = [];
   // Recipes from links and searches are usually ideas, not meals: only log those if they say they ate it.
   const ateIt = /\b(i (had|ate|made|cooked)|just (had|ate)|eating|for (breakfast|lunch|dinner))\b/i.test(said);
   if (res.meal?.description && kind === "web" && !ateIt) res = { ...res, meal: null };
-  if (res.meal?.description) writes.push(db.addMeal(env.DB, user.telegram_id, now.date, res.meal));
-  if (res.weight_kg && res.weight_kg > 30 && res.weight_kg < 250) {
-    writes.push(db.upsertWeight(env.DB, user.telegram_id, now.date, res.weight_kg));
+  if (res.weight_kg != null && !(res.weight_kg > 30 && res.weight_kg < 250)) res = { ...res, weight_kg: null };
+
+  if (live) {
+    // Question before answer: these two must be written in order, or history reads back scrambled.
+    const stored = [input.image ? "[photo]" : "", said, ...(input.attachments ?? []).map((a) => a.slice(0, 1_500))]
+      .filter(Boolean)
+      .join("\n");
+    await db.addMessage(env.DB, user.telegram_id, "user", stored);
+    await db.addMessage(env.DB, user.telegram_id, "model", res.reply.replace(BACKUP_FOOTER, ""));
+    const writes: Promise<unknown>[] = [];
+    if (res.meal?.description) writes.push(db.addMeal(env.DB, user.telegram_id, now.date, res.meal));
+    if (res.weight_kg) writes.push(db.upsertWeight(env.DB, user.telegram_id, now.date, res.weight_kg));
+    if (res.note?.trim()) writes.push(db.addNote(env.DB, user.telegram_id, now.date, res.note.trim()));
+    await Promise.all(writes);
   }
-  if (res.note?.trim()) writes.push(db.addNote(env.DB, user.telegram_id, now.date, res.note.trim()));
-  await Promise.all(writes);
 
   // When a meal was logged, add the code-calculated daily counter under the reply (above any backup label).
-  if (!res.meal?.description) return res.reply;
+  if (!res.meal?.description) return { text: res.reply, res, kind, provider };
   const [meals, targets] = await Promise.all([
-    db.mealsOn(env.DB, user.telegram_id, now.date),
+    live ? db.mealsOn(env.DB, user.telegram_id, now.date) : Promise.resolve([...(fixture?.meals ?? []), res.meal]),
     getTargets(env.DB, user.telegram_id),
   ]);
   const label = res.reply.match(BACKUP_FOOTER)?.[0] ?? "";
-  return `${res.reply.replace(BACKUP_FOOTER, "")}\n\n${dailyCounter(meals, targets)}${label}`;
+  return {
+    text: `${res.reply.replace(BACKUP_FOOTER, "")}\n\n${dailyCounter(meals, targets)}${label}`,
+    res,
+    kind,
+    provider,
+  };
 }
 
 /** The unprompted morning check-in (also available on demand via /today). */
-export async function morningBrief(env: Env, user: db.User): Promise<string> {
-  const system = await buildSystemPrompt(env, user, "brief");
-  const reply = parse(
-    await complete(
-      env,
-      {
-        system,
-        contents: [{ role: "user", parts: [{ text: MORNING_BRIEF_INSTRUCTION }] }],
-        responseSchema: RESPONSE_SCHEMA,
-      },
-      "brief",
-      { userId: user.telegram_id },
-    ),
-  ).reply;
-  await db.addMessage(env.DB, user.telegram_id, "model", reply.replace(BACKUP_FOOTER, ""));
-  return reply;
+export async function morningBrief(
+  env: Env,
+  user: db.User,
+  opts: { dryRun?: boolean; fixture?: Fixture; only?: string } = {},
+): Promise<{ text: string; provider: string }> {
+  const system = await buildSystemPrompt(env, user, "brief", opts.fixture);
+  const result = await complete(
+    env,
+    {
+      system,
+      contents: [{ role: "user", parts: [{ text: MORNING_BRIEF_INSTRUCTION }] }],
+      responseSchema: RESPONSE_SCHEMA,
+    },
+    "brief",
+    { userId: opts.dryRun ? undefined : user.telegram_id, only: opts.only },
+  );
+  const reply = parse(result).reply;
+  if (!opts.dryRun) await db.addMessage(env.DB, user.telegram_id, "model", reply.replace(BACKUP_FOOTER, ""));
+  return { text: reply, provider: result.provider };
 }

@@ -18,7 +18,13 @@ export type TgMessage = {
   document?: TgFile & { file_name?: string };
 };
 export type TgFile = { file_id: string; file_size?: number; mime_type?: string };
-export type TgUpdate = { update_id: number; message?: TgMessage };
+export type TgReactionUpdate = {
+  chat: { id: number };
+  message_id: number;
+  user?: { id: number };
+  new_reaction: { type: string; emoji?: string }[];
+};
+export type TgUpdate = { update_id: number; message?: TgMessage; message_reaction?: TgReactionUpdate };
 
 async function call<T>(env: Env, method: string, body: object): Promise<T> {
   const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
@@ -31,16 +37,21 @@ async function call<T>(env: Env, method: string, body: object): Promise<T> {
   return data.result as T;
 }
 
-export async function sendMessage(env: Env, chatId: number, markdown: string, threadId?: number): Promise<void> {
+/** Sends a message (split if long) and returns the id of each Telegram message sent. */
+export async function sendMessage(env: Env, chatId: number, markdown: string, threadId?: number): Promise<number[]> {
   const thread = threadId ? { message_thread_id: threadId } : {};
+  const ids: number[] = [];
   for (const part of chunk(markdown)) {
+    let sent: { message_id: number };
     try {
-      await call(env, "sendMessage", { chat_id: chatId, text: toTelegramHtml(part), parse_mode: "HTML", ...thread });
+      sent = await call(env, "sendMessage", { chat_id: chatId, text: toTelegramHtml(part), parse_mode: "HTML", ...thread });
     } catch {
       // Malformed entities: fall back to plain text rather than dropping the reply.
-      await call(env, "sendMessage", { chat_id: chatId, text: part, ...thread });
+      sent = await call(env, "sendMessage", { chat_id: chatId, text: part, ...thread });
     }
+    ids.push(sent.message_id);
   }
+  return ids;
 }
 
 export const sendTyping = (env: Env, chatId: number, threadId?: number) =>

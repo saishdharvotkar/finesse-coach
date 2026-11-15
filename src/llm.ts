@@ -7,7 +7,7 @@ import { generateWorkersAi } from "./workers-ai";
 
 export type LlmRequest = { system: string; contents: Content[]; responseSchema?: object };
 /** label is null when the first step answered; otherwise e.g. "Groq GPT-OSS". */
-export type LlmResult = { text: string; label: string | null };
+export type LlmResult = { text: string; label: string | null; provider: string };
 
 const stepId = (s: Step) => (s.provider === "groq" ? `groq:${s.model}` : s.provider);
 const stepLabel = (s: Step) => (s.provider === "gemini" ? "Gemini" : s.label);
@@ -48,10 +48,11 @@ export async function complete(
   env: Env,
   req: LlmRequest,
   kind: Kind,
-  opts: { userId?: number; forceBackup?: boolean; budgetMs?: number } = {},
+  opts: { userId?: number; forceBackup?: boolean; budgetMs?: number; only?: string } = {},
 ): Promise<LlmResult> {
   const steps = ROUTES[kind].filter((s) => (s.provider === "groq" ? Boolean(env.GROQ_API_KEY) : true));
-  const route = opts.forceBackup ? steps.slice(1) : steps;
+  const route = opts.only ? steps.filter((s) => stepId(s) === opts.only) : opts.forceBackup ? steps.slice(1) : steps;
+  if (opts.only && route.length === 0) throw new Error(`No step "${opts.only}" in the ${kind} route`);
   const deadline = Date.now() + Math.min(TOTAL_BUDGET_MS, opts.budgetMs ?? TOTAL_BUDGET_MS);
   const errors: string[] = [];
 
@@ -60,7 +61,7 @@ export async function complete(
     if (remaining < 1_500) break;
     const cooldownKey = `cooldown:${stepId(step)}`;
     const until = Number(await db.getState(env.DB, cooldownKey));
-    if (until && until > Date.now()) {
+    if (until && until > Date.now() && !opts.only) {
       errors.push(`${stepId(step)} cooling down`);
       continue;
     }
@@ -70,8 +71,8 @@ export async function complete(
       const text = await runStep(env, step, req, Math.min(STEP_TIMEOUT_MS[kind], remaining));
       if (!isValid(text, Boolean(req.responseSchema))) throw new Error("invalid JSON answer");
       await logCall(env, opts.userId ?? null, kind, step, true, Date.now() - started);
-      const isFirst = i === 0 && !opts.forceBackup;
-      return { text, label: isFirst ? null : stepLabel(step) };
+      const isFirst = (i === 0 && !opts.forceBackup) || Boolean(opts.only);
+      return { text, label: isFirst ? null : stepLabel(step), provider: stepId(step) };
     } catch (err) {
       const message = (err as Error).message;
       errors.push(`${stepId(step)}: ${message}`);
